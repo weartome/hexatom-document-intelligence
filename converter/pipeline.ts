@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { classifyPlainTextSegment, decodeBufferWithDetection } from './detection/detector';
+import { autoDetectDocumentEncoding } from './detection/encoding-autodetect';
 import {
   ENGINE_VERSION,
   getProfile,
@@ -826,13 +827,14 @@ export async function convertBuffer(
 export function detectTextMetadata(source: string, encoding: ConversionOptions['sourceEncoding'] = 'auto') {
   const bytes = Buffer.from(source, 'utf8');
   const bufInfo = decodeBufferWithDetection(bytes, encoding);
+  const autoDetect = autoDetectDocumentEncoding(source, { sourceEncoding: encoding });
   const isRtf = looksLikeRtf(source);
   if (isRtf) {
     const parsed = parseRtf(source);
     return {
       format: 'rtf' as SourceFormat,
       encoding: `ansicpg${parsed.codepage}`,
-      evidenceLabel: 'Verified Profile Match' as EvidenceLabel,
+      evidenceLabel: autoDetect.evidenceLabel,
       fontTable: parsed.fontTable,
       sampleClassification: parsed.fontTable.map((f) => ({
         fontId: f.id,
@@ -840,6 +842,7 @@ export function detectTextMetadata(source: string, encoding: ConversionOptions['
         profileId: f.mappedProfile,
         verificationStatus: f.verificationStatus,
       })),
+      autoDetect,
       warnings: parsed.warnings,
     };
   }
@@ -858,6 +861,7 @@ export function detectTextMetadata(source: string, encoding: ConversionOptions['
         reason: classified.reason,
       },
     ],
+    autoDetect,
     warnings: bufInfo.warnings.map((m) => ({ code: 'ENCODING_NOTE', severity: 'info' as const, message: m })),
   };
 }

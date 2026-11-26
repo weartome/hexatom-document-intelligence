@@ -1,3 +1,4 @@
+import { autoDetectDocumentEncoding } from './encoding-autodetect';
 import { containsDevanagariUnicode } from '../transforms/legacy-devanagari';
 import { classifyMyanmarText, containsMyanmarScript } from '../transforms/myanmar-zawgyi';
 import type { EvidenceLabel, LegacyFontProfileId, SourceEncodingOption, SourceFormat } from '../types';
@@ -374,40 +375,18 @@ export function classifyPlainTextSegment(text: string): PlainTextProfileClassifi
     };
   }
 
-  // Remington Devanagari structural indicators (domain-agnostic)
-  let legacyScore = 0;
-  const legacyPatterns = [
-    /\[k/g,
-    /\blqcg\b/g,
-    /\besa\b/g,
-    /\bfnu\b/g,
-    /\bckj\b/g,
-    /\bisV\b/g,
-    /\bjkr\b/g,
-    /xksyh/g,
-    /,d\b/g,
-    /k[syh]/g,
-    /[a-z]ks[a-z]/g,
-    /[a-z]kS/g,
-    /\bvk[a-z]/g,
-    /[a-z]A(\s|$)/g,
-    /[\x80-\xFF]/g,
-    /\{k/g,
-  ];
-  for (const pat of legacyPatterns) {
-    const m = trimmed.match(pat);
-    if (m) legacyScore += m.length * 2;
-  }
-
-  legacyScore -= englishHits * 3;
-
-  if (legacyScore >= 2) {
+  // Discriminative Kruti Dev 010 vs DevLys 010 vs DevLys 020 auto-detection
+  const autoReport = autoDetectDocumentEncoding(trimmed);
+  if (
+    autoReport.recommendedProfile === 'kruti-dev-010' ||
+    autoReport.recommendedProfile === 'devlys-010' ||
+    autoReport.recommendedProfile === 'devlys-020'
+  ) {
     return {
-      profileId: 'devlys-020',
-      evidenceLabel: 'Ambiguous',
-      ambiguous: true,
-      reason:
-        'Plain text exhibits Remington legacy Devanagari patterns without font metadata; DevLys 010, DevLys 020, and Kruti Dev 010 are all plausible candidates.',
+      profileId: autoReport.recommendedProfile,
+      evidenceLabel: autoReport.evidenceLabel,
+      ambiguous: autoReport.ambiguous,
+      reason: autoReport.summary,
     };
   }
 

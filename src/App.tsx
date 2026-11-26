@@ -5,6 +5,7 @@ import type { WorkbenchSample } from '../fixtures/samples';
 import { ApiCliDocsView } from './components/ApiCliDocsView';
 import { BatchWorkspace } from './components/BatchWorkspace';
 import { ConverterWorkbench } from './components/ConverterWorkbench';
+import { DocumentStudioView } from './components/DocumentStudioView';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HistoryView } from './components/HistoryView';
 import { MappingProfilesView } from './components/MappingProfilesView';
@@ -12,12 +13,13 @@ import { ReviewQueueView } from './components/ReviewQueueView';
 import { UI_COPY, type UiLang } from './i18n';
 import { fetchHistory, fetchReviewQueue, fetchSamples, type HistorySummary } from './services/api';
 
-type ActiveView = 'converter' | 'batch' | 'profiles' | 'review' | 'history' | 'docs' | 'not-found';
+type ActiveView = 'converter' | 'studio' | 'batch' | 'profiles' | 'review' | 'history' | 'docs' | 'not-found';
 type ThemeMode = 'system' | 'light' | 'dark';
 
 function resolveInitialView(): ActiveView {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
   if (path === '/' || path === '/converter') return 'converter';
+  if (path === '/studio') return 'studio';
   if (path === '/batch') return 'batch';
   if (path === '/profiles') return 'profiles';
   if (path === '/review') return 'review';
@@ -110,6 +112,7 @@ export default function App() {
 
   const navItems: Array<{ id: ActiveView; label: string }> = [
     { id: 'converter', label: t.navConverter },
+    { id: 'studio', label: t.navStudio },
     { id: 'batch', label: t.navBatch },
     { id: 'profiles', label: t.navProfiles },
     { id: 'review', label: pendingReviewCount > 0 ? `${t.navReview} (${pendingReviewCount})` : t.navReview },
@@ -315,6 +318,7 @@ export default function App() {
             </div>
           )}
 
+          {view === 'studio' && <DocumentStudioView lang={lang} />}
           {view === 'batch' && <BatchWorkspace lang={lang} />}
           {view === 'profiles' && <MappingProfilesView lang={lang} />}
           {view === 'review' && (

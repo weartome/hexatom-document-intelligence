@@ -5,6 +5,7 @@ export const UI_COPY: Record<
   {
     brandSub: string;
     navConverter: string;
+    navStudio: string;
     navBatch: string;
     navProfiles: string;
     navReview: string;
@@ -51,6 +52,7 @@ export const UI_COPY: Record<
   en: {
     brandSub: 'Universal Document Intelligence',
     navConverter: 'Converter',
+    navStudio: 'PDF & AI Cleaner',
     navBatch: 'Batch & Excel',
     navProfiles: 'Profiles',
     navReview: 'Review Queue',
@@ -99,6 +101,7 @@ export const UI_COPY: Record<
   hi: {
     brandSub: 'यूनिवर्सल डॉक्यूमेंट इंटेलिजेंस',
     navConverter: 'कन्वर्टर',
+    navStudio: 'PDF व AI क्लीनर',
     navBatch: 'बैच व एक्सेल',
     navProfiles: 'प्रोफाइल',
     navReview: 'समीक्षा कतार',

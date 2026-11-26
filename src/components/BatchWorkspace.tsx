@@ -59,6 +59,7 @@ import {
 } from '../utils/batchContainerProcessor';
 import { BatchExecutionLogsPane } from './BatchExecutionLogsPane';
 import { BatchIntegrityPanel } from './BatchIntegrityPanel';
+import { BatchMergePdfPanel } from './BatchMergePdfPanel';
 import { BatchStatusDashboard } from './BatchStatusDashboard';
 import { PipelineIntegrationGuide } from './PipelineIntegrationGuide';
 import { SchemaMappingVisualizer } from './SchemaMappingVisualizer';
@@ -1536,6 +1537,15 @@ export const BatchWorkspace: React.FC<Props> = ({ lang }) => {
             job={activeJob}
             activeErrorCategory={errorCategoryFilter}
             onSelectErrorCategory={setErrorCategoryFilter}
+          />
+
+          {/* Batch Merge to Single Watermarked PDF Utility */}
+          <BatchMergePdfPanel
+            job={activeJob}
+            onMerged={(msg) => {
+              setDownloadToast(msg);
+              setTimeout(() => setDownloadToast(null), 3500);
+            }}
           />
 
           {/* Individual File Status Table (click row to filter records) */}

@@ -6,7 +6,7 @@ import {
   convertBuffer,
   exportBatchJob,
   exportBatchPackageZip,
-  exportConversionResult,
+  exportConversionResultAsync,
   extractDocumentFromBuffer,
   normalizeOutputConfig,
   type BatchDirectoryStructure,
@@ -205,7 +205,7 @@ async function main() {
     legacyFont: profile,
     mode,
   });
-  const exported = exportConversionResult(result, format);
+  const exported = await exportConversionResultAsync(result, format);
 
   if (outputPath) {
     fs.mkdirSync(path.dirname(path.resolve(outputPath)), { recursive: true });

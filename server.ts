@@ -8,18 +8,29 @@ import { createServer as createViteServer } from 'vite';
 import { z } from 'zod';
 import {
   batchManager,
+  compileStudioDocumentToHtml,
   convertBuffer,
   convertText,
   detectTextMetadata,
   ENGINE_VERSION,
   exportBatchJob,
   exportBatchPackageZip,
-  exportConversionResult,
+  exportConversionResultAsync,
   extractDocumentFromBuffer,
+  extractPdfToMarkdown,
+  extractTextFromImageBuffer,
+  generateDocxBuffer,
+  generateMergedBatchPdfBuffer,
+  generatePdfBuffer,
   listProfiles,
   MAPPING_BUNDLE_VERSION,
+  MAX_OCR_IMAGE_BYTES,
   normalizeOutputConfig,
   PARSER_VERSION,
+  sanitizeAiText,
+  scrubLegacyDocument,
+  terminateOcrWorkers,
+  validateOcrImageBuffer,
 } from './converter/index';
 import type { BatchDirectoryStructure, BatchOutputFormat, ConversionResult, ReviewItem } from './converter/types';
 import { MIXED_ENCODING_CSV, WORKBENCH_SAMPLES } from './fixtures/samples';
@@ -175,6 +186,7 @@ export function buildOpenApiSpec() {
       '/api/detect': { post: { summary: 'Detect container, encoding, RTF font table, and candidate profiles' } },
       '/api/convert/text': { post: { summary: 'Deterministically convert raw text or RTF string with run provenance' } },
       '/api/convert/file': { post: { summary: 'Upload and inspect or convert a single file (RTF, TXT, CSV, DOCX, XLSX, SQLite)' } },
+      '/api/ocr/image': { post: { summary: 'Extract text from a scanned legacy document image via local OCR with encoding auto-detection and optional conversion' } },
       '/api/jobs': {
         get: { summary: 'List batch processing jobs' },
         post: { summary: 'Create and start a chunked multi-file or tabular batch conversion job' },
@@ -432,9 +444,103 @@ export function createApp() {
     }
   });
 
-  app.post('/api/export', (req, res) => {
+  // Local OCR Utility: Upload a scanned legacy document image -> extract text -> auto-detect encoding -> optionally convert
+  const ocrUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+      fileSize: MAX_OCR_IMAGE_BYTES,
+      files: 1,
+    },
+  });
+
+  const ocrLanguageSchema = z.enum(['eng', 'hin', 'eng+hin']).default('eng');
+
+  app.post('/api/ocr/image', (req, res, next) => {
+    ocrUpload.single('image')(req, res, (err) => {
+      if (err) {
+        return res.status(400).json({
+          error: {
+            code: 'OCR_UPLOAD_ERROR',
+            message: err instanceof Error ? err.message : 'Invalid OCR image upload.',
+            requestId: res.locals.requestId,
+          },
+        });
+      }
+      return next();
+    });
+  }, async (req, res) => {
+    if (!req.file) {
+      return res.status(400).json({
+        error: {
+          code: 'NO_IMAGE',
+          message: 'No image uploaded in multipart field "image".',
+          requestId: res.locals.requestId,
+        },
+      });
+    }
+
+    const validation = validateOcrImageBuffer(req.file.buffer);
+    if (!validation.valid) {
+      return res.status(400).json({
+        error: {
+          code: 'INVALID_IMAGE',
+          message: validation.reason || 'Uploaded file is not a supported raster image.',
+          requestId: res.locals.requestId,
+        },
+      });
+    }
+
+    try {
+      const safeName = sanitizeFilename(req.file.originalname || 'scanned-document.png');
+      const language = ocrLanguageSchema.safeParse(req.body?.language).data ?? 'eng';
+      const legacyFont = legacyFontSchema.safeParse(req.body?.legacyFont).data ?? 'auto';
+      const mode = req.body?.mode === 'readability' ? 'readability' : 'strict';
+      const autoConvert = req.body?.autoConvert === 'true' || req.body?.autoConvert === true;
+
+      const ocr = await extractTextFromImageBuffer(req.file.buffer, {
+        language,
+        filename: safeName,
+      });
+
+      let conversion: ConversionResult | null = null;
+      if (autoConvert && ocr.extractedText.trim().length > 0) {
+        const effectiveProfile =
+          legacyFont === 'auto' && ocr.autoDetection.recommendedProfile !== 'auto'
+            ? legacyFont
+            : legacyFont;
+        conversion = convertText(ocr.extractedText, {
+          sourceFormat: 'txt',
+          sourceEncoding: 'utf-8',
+          legacyFont: effectiveProfile,
+          mode,
+          normalizeUnicode: true,
+          preserveLineBreaks: true,
+          preserveSymbolRuns: true,
+          filename: `${safeName.replace(/\.[^.]+$/, '')}_ocr.txt`,
+          isBrowserPaste: false,
+        });
+        recordConversionAndQueue(conversion, true);
+      }
+
+      res.json({
+        filename: safeName,
+        ocr,
+        conversion,
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: {
+          code: 'OCR_PROCESSING_ERROR',
+          message: err instanceof Error ? err.message : 'Failed to extract text from image.',
+          requestId: res.locals.requestId,
+        },
+      });
+    }
+  });
+
+  app.post('/api/export', async (req, res) => {
     const schema = z.object({
-      format: z.enum(['txt', 'html', 'csv', 'json', 'jsonl', 'xlsx', 'report']),
+      format: z.enum(['txt', 'html', 'csv', 'json', 'jsonl', 'xlsx', 'docx', 'report']),
       conversionId: z.string().optional(),
       result: z.any().optional(),
     });
@@ -453,10 +559,251 @@ export function createApp() {
       });
     }
 
-    const exported = exportConversionResult(target, parsed.data.format);
-    res.setHeader('Content-Type', exported.mimeType);
-    res.setHeader('Content-Disposition', `attachment; filename="${sanitizeFilename(exported.filename)}"`);
-    res.send(exported.content);
+    try {
+      const exported = await exportConversionResultAsync(target, parsed.data.format);
+      res.setHeader('Content-Type', exported.mimeType);
+      res.setHeader('Content-Disposition', `attachment; filename="${sanitizeFilename(exported.filename)}"`);
+      res.send(exported.content);
+    } catch (err) {
+      res.status(500).json({
+        error: {
+          code: 'EXPORT_ERROR',
+          message: err instanceof Error ? err.message : 'Failed to generate export.',
+          requestId: res.locals.requestId,
+        },
+      });
+    }
+  });
+
+  // Document & PDF Studio + AI Watermark & Hidden Text Sanitizer Routes
+  const watermarkSchema = z
+    .object({
+      enabled: z.boolean(),
+      text: z.string().max(80),
+      placement: z.enum(['diagonal', 'tiled', 'header-footer']).optional(),
+      opacity: z.number().min(0.05).max(0.5).optional(),
+      fontSize: z.number().min(14).max(72).optional(),
+      color: z.enum(['slate', 'emerald', 'crimson', 'amber']).optional(),
+    })
+    .optional();
+
+  const pipelineMetaSchema = z
+    .object({
+      sourceKind: z.enum(['converted', 'raw']).optional(),
+      filename: z.string().max(180).optional(),
+      profile: z.string().max(80).optional(),
+      status: z.string().max(60).optional(),
+      sha256: z.string().max(128).optional(),
+      includeProvenance: z.boolean().optional(),
+    })
+    .optional();
+
+  const studioDocSchema = z.object({
+    mode: z.enum(['md-to-pdf', 'html-to-pdf', 'latex-to-pdf', 'code-to-pdf', 'workbench-pdf']),
+    content: z.string().min(1).max(2 * 1024 * 1024),
+    title: z.string().max(200).optional(),
+    language: z.string().max(40).optional(),
+    paperSize: z.enum(['a4', 'letter']).optional(),
+    theme: z.enum(['clean-light', 'editorial-serif', 'technical-mono']).optional(),
+    watermark: watermarkSchema,
+    pipelineMeta: pipelineMetaSchema,
+  });
+
+  app.post('/api/studio/pdf-to-md', upload.single('file'), async (req, res) => {
+    if (!req.file) {
+      return res.status(400).json({
+        error: { code: 'NO_PDF_FILE', message: 'Upload a .pdf file in multipart field "file".', requestId: res.locals.requestId },
+      });
+    }
+    try {
+      const safeName = sanitizeFilename(req.file.originalname);
+      const extracted = await extractPdfToMarkdown(new Uint8Array(req.file.buffer), safeName);
+      res.json(extracted);
+    } catch (err) {
+      res.status(400).json({
+        error: {
+          code: 'PDF_PARSE_ERROR',
+          message: err instanceof Error ? err.message : 'Failed to extract Markdown from PDF.',
+          requestId: res.locals.requestId,
+        },
+      });
+    }
+  });
+
+  app.post('/api/studio/preview', (req, res) => {
+    const parsed = studioDocSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: { code: 'INVALID_STUDIO_INPUT', message: 'Provide valid studio mode and non-empty document content.', requestId: res.locals.requestId },
+      });
+    }
+    const preview = compileStudioDocumentToHtml(parsed.data);
+    res.json(preview);
+  });
+
+  app.post('/api/studio/render-pdf', async (req, res) => {
+    const parsed = studioDocSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: { code: 'INVALID_STUDIO_INPUT', message: 'Provide valid studio mode and non-empty document content.', requestId: res.locals.requestId },
+      });
+    }
+    try {
+      const rendered = await generatePdfBuffer(parsed.data);
+      res.setHeader('Content-Type', rendered.mimeType);
+      res.setHeader('Content-Disposition', `attachment; filename="${sanitizeFilename(rendered.filename)}"`);
+      res.setHeader('X-Hexatom-Page-Count', String(rendered.pageCount));
+      res.send(rendered.buffer);
+    } catch (err) {
+      res.status(500).json({
+        error: {
+          code: 'PDF_RENDER_ERROR',
+          message: err instanceof Error ? err.message : 'Failed to render PDF document.',
+          requestId: res.locals.requestId,
+        },
+      });
+    }
+  });
+
+  app.post('/api/studio/export-docx', async (req, res) => {
+    const schema = z.object({
+      title: z.string().max(200).optional(),
+      subtitle: z.string().max(300).optional(),
+      content: z.string().min(1).max(2 * 1024 * 1024),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: { code: 'INVALID_DOCX_INPUT', message: 'Provide non-empty content for DOCX export.', requestId: res.locals.requestId },
+      });
+    }
+    try {
+      const title = (parsed.data.title || 'Hexatom Document').trim();
+      const buf = await generateDocxBuffer({
+        title,
+        subtitle: parsed.data.subtitle,
+        bodyText: parsed.data.content,
+      });
+      const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'hexatom_document';
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+      res.setHeader('Content-Disposition', `attachment; filename="${sanitizeFilename(slug)}.docx"`);
+      res.send(buf);
+    } catch (err) {
+      res.status(500).json({
+        error: {
+          code: 'DOCX_RENDER_ERROR',
+          message: err instanceof Error ? err.message : 'Failed to generate DOCX document.',
+          requestId: res.locals.requestId,
+        },
+      });
+    }
+  });
+
+  app.post('/api/studio/sanitize-ai-text', (req, res) => {
+    const schema = z.object({
+      text: z.string().max(2 * 1024 * 1024),
+      options: z
+        .object({
+          removeZeroWidth: z.boolean().optional(),
+          preserveIndicJoiners: z.boolean().optional(),
+          stripUnicodeTags: z.boolean().optional(),
+          stripBidiOverrides: z.boolean().optional(),
+          normalizeSpaces: z.boolean().optional(),
+          normalizeTypography: z.boolean().optional(),
+          repairHomoglyphs: z.boolean().optional(),
+          stripHiddenHtml: z.boolean().optional(),
+        })
+        .optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: { code: 'INVALID_SANITIZE_INPUT', message: 'Invalid AI text sanitizer payload.', requestId: res.locals.requestId },
+      });
+    }
+    const sanitized = sanitizeAiText(parsed.data.text, parsed.data.options);
+    res.json(sanitized);
+  });
+
+  // ConverterWorkbench Pre/Post Scrubbing Utility & Custom-Watermarked PDF Export Routes
+  app.post('/api/workbench/scrub', (req, res) => {
+    const schema = z.object({
+      text: z.string().max(MAX_TEXT_CHARS),
+      options: z
+        .object({
+          removeHiddenNonPrinting: z.boolean().optional(),
+          removeMetadata: z.boolean().optional(),
+          removeWatermarks: z.boolean().optional(),
+          preserveIndicJoiners: z.boolean().optional(),
+          customWatermarkText: z.string().max(120).optional(),
+        })
+        .optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: {
+          code: 'INVALID_SCRUB_INPUT',
+          message: 'Provide valid document text and scrub options.',
+          requestId: res.locals.requestId,
+        },
+      });
+    }
+    const scrubbed = scrubLegacyDocument(parsed.data.text, parsed.data.options);
+    res.json(scrubbed);
+  });
+
+  app.post('/api/workbench/pdf', async (req, res) => {
+    const schema = z.object({
+      sourceKind: z.enum(['converted', 'raw']).default('converted'),
+      content: z.string().min(1).max(2 * 1024 * 1024),
+      title: z.string().max(200).optional(),
+      paperSize: z.enum(['a4', 'letter']).optional(),
+      theme: z.enum(['clean-light', 'editorial-serif', 'technical-mono']).optional(),
+      includeProvenance: z.boolean().optional(),
+      pipelineMeta: pipelineMetaSchema,
+      watermark: watermarkSchema,
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: {
+          code: 'INVALID_WORKBENCH_PDF_INPUT',
+          message: 'Provide non-empty content and valid PDF/watermark options.',
+          requestId: res.locals.requestId,
+        },
+      });
+    }
+    try {
+      const { sourceKind, content, title, paperSize, theme, includeProvenance, pipelineMeta, watermark } =
+        parsed.data;
+      const rendered = await generatePdfBuffer({
+        mode: 'workbench-pdf',
+        content,
+        title: title || (sourceKind === 'raw' ? 'Raw Source Document' : 'Converted Unicode Document'),
+        paperSize: paperSize ?? 'a4',
+        theme: theme ?? (sourceKind === 'raw' ? 'technical-mono' : 'clean-light'),
+        watermark,
+        pipelineMeta: {
+          ...pipelineMeta,
+          sourceKind,
+          includeProvenance: includeProvenance ?? true,
+        },
+      });
+      res.setHeader('Content-Type', rendered.mimeType);
+      res.setHeader('Content-Disposition', `attachment; filename="${sanitizeFilename(rendered.filename)}"`);
+      res.setHeader('X-Hexatom-Page-Count', String(rendered.pageCount));
+      res.setHeader('X-Hexatom-Watermark-Applied', String(rendered.watermarkApplied));
+      res.send(rendered.buffer);
+    } catch (err) {
+      res.status(500).json({
+        error: {
+          code: 'WORKBENCH_PDF_ERROR',
+          message: err instanceof Error ? err.message : 'Failed to render workbench PDF.',
+          requestId: res.locals.requestId,
+        },
+      });
+    }
   });
 
   // Batch Jobs
@@ -583,6 +930,141 @@ export function createApp() {
       });
     }
     res.json(job);
+  });
+
+  app.post('/api/jobs/:id/merge-pdf', async (req, res) => {
+    const job = batchManager.getJob(req.params.id);
+    if (!job) {
+      return res.status(404).json({
+        error: { code: 'JOB_NOT_FOUND', message: 'Batch job not found.', requestId: res.locals.requestId },
+      });
+    }
+
+    const mergeSchema = z.object({
+      granularity: z.enum(['file', 'record']).default('file'),
+      selectedFilenames: z.array(z.string().max(260)).max(200).optional(),
+      selectedRecordKeys: z.array(z.string().max(300)).max(500).optional(),
+      title: z.string().max(200).optional(),
+      paperSize: z.enum(['a4', 'letter']).optional(),
+      theme: z.enum(['clean-light', 'editorial-serif', 'technical-mono']).optional(),
+      includeCoverPage: z.boolean().optional(),
+      pageBreakPerDocument: z.boolean().optional(),
+      watermark: watermarkSchema,
+    });
+
+    const parsed = mergeSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: {
+          code: 'INVALID_MERGE_PDF_INPUT',
+          message: 'Provide valid merge PDF selection and watermark options.',
+          requestId: res.locals.requestId,
+        },
+      });
+    }
+
+    const {
+      granularity,
+      selectedFilenames,
+      selectedRecordKeys,
+      title,
+      paperSize,
+      theme,
+      includeCoverPage,
+      pageBreakPerDocument,
+      watermark,
+    } = parsed.data;
+
+    const documents: Array<{
+      id: string;
+      label: string;
+      filename: string;
+      detectedFont?: string;
+      status?: string;
+      sourceSha256?: string;
+      convertedText: string;
+    }> = [];
+
+    if (granularity === 'record') {
+      const keyFilter =
+        selectedRecordKeys && selectedRecordKeys.length > 0 ? new Set(selectedRecordKeys) : null;
+      for (const f of job.files) {
+        for (const r of f.records) {
+          const recKey = `${f.filename}::${r.recordIndex}::${r.sourceColumn}`;
+          if (keyFilter && !keyFilter.has(recKey)) continue;
+          if (!r.convertedValue && !r.originalValue) continue;
+          documents.push({
+            id: recKey,
+            label: `${f.filename} · Record #${r.recordId || r.recordIndex + 1} (${r.sourceColumn})`,
+            filename: f.filename,
+            detectedFont: r.detectedFont || f.detectedFont,
+            status: r.status,
+            sourceSha256: r.sourceSha256,
+            convertedText: r.convertedValue || r.originalValue,
+          });
+        }
+      }
+    } else {
+      const fileFilter =
+        selectedFilenames && selectedFilenames.length > 0 ? new Set(selectedFilenames) : null;
+      for (const f of job.files) {
+        if (fileFilter && !fileFilter.has(f.filename)) continue;
+        if (f.status === 'failed' || f.status === 'unsupported') continue;
+        const bodyLines = f.records
+          .map((r) => {
+            const prefix = f.records.length > 1 ? `[${r.recordId || `#${r.recordIndex + 1}`} · ${r.sourceColumn}] ` : '';
+            return `${prefix}${r.convertedValue || r.originalValue}`;
+          })
+          .filter((l) => l.trim().length > 0);
+        if (bodyLines.length === 0) continue;
+        documents.push({
+          id: f.filename,
+          label: f.filename,
+          filename: f.filename,
+          detectedFont: f.detectedFont,
+          status: f.status,
+          sourceSha256: f.records[0]?.sourceSha256,
+          convertedText: bodyLines.join('\n\n'),
+        });
+      }
+    }
+
+    if (documents.length === 0) {
+      return res.status(400).json({
+        error: {
+          code: 'NO_DOCUMENTS_SELECTED',
+          message: 'No converted document outputs matched your selection for PDF merging.',
+          requestId: res.locals.requestId,
+        },
+      });
+    }
+
+    try {
+      const merged = await generateMergedBatchPdfBuffer({
+        jobId: job.id,
+        title: title || `Hexatom Merged Batch (${job.id})`,
+        paperSize: paperSize ?? 'a4',
+        theme: theme ?? 'clean-light',
+        includeCoverPage: includeCoverPage ?? true,
+        pageBreakPerDocument: pageBreakPerDocument ?? true,
+        watermark,
+        documents,
+      });
+      res.setHeader('Content-Type', merged.mimeType);
+      res.setHeader('Content-Disposition', `attachment; filename="${sanitizeFilename(merged.filename)}"`);
+      res.setHeader('X-Hexatom-Page-Count', String(merged.pageCount));
+      res.setHeader('X-Hexatom-Document-Count', String(merged.documentCount));
+      res.setHeader('X-Hexatom-Watermark-Applied', String(merged.watermarkApplied));
+      res.send(merged.buffer);
+    } catch (err) {
+      res.status(500).json({
+        error: {
+          code: 'BATCH_MERGE_PDF_ERROR',
+          message: err instanceof Error ? err.message : 'Failed to merge batch outputs into PDF.',
+          requestId: res.locals.requestId,
+        },
+      });
+    }
   });
 
   app.get('/api/jobs/:id/logs', (req, res) => {
@@ -865,7 +1347,9 @@ export class ErrorOverlay extends HTMLElement {}
 
   const shutdown = (signal: string) => {
     console.log(JSON.stringify({ event: 'server_shutdown', signal }));
-    server.close(() => process.exit(0));
+    void terminateOcrWorkers().finally(() => {
+      server.close(() => process.exit(0));
+    });
   };
   process.on('SIGTERM', () => shutdown('SIGTERM'));
   process.on('SIGINT', () => shutdown('SIGINT'));

@@ -40,6 +40,8 @@ export { cleanupConvertedText, buildSafeHtmlPreview, escapeHtml } from './normal
 export { convertText, convertBuffer, detectTextMetadata } from './pipeline';
 export {
   exportConversionResult,
+  exportConversionResultAsync,
+  generateDocxBuffer,
   exportBatchJob,
   exportBatchPackageZip,
   type ExportFormat,
@@ -50,3 +52,65 @@ export {
   normalizeOutputConfig,
   resolveBatchOutputPath,
 } from './batch/batch-runner';
+export {
+  sanitizeAiText,
+  DEFAULT_AI_SANITIZE_OPTIONS,
+  SAMPLE_WATERMARKED_AI_TEXT,
+  type AiSanitizeOptions,
+  type AiSanitizeResult,
+  type DetectedArtifact,
+  type HiddenHtmlTrap,
+  type WatermarkCategory,
+  type XRaySegment,
+} from './tools/ai-text-sanitizer';
+export {
+  extractPdfToMarkdown,
+  compileStudioDocumentToHtml,
+  compileLatexToHtml,
+  sanitizeDocumentHtml,
+  generatePdfBuffer,
+  generateMergedBatchPdfBuffer,
+  type MergedBatchDocumentItem,
+  type MergedBatchPdfInput,
+  type PdfToMarkdownResult,
+  type StudioDocumentInput,
+  type StudioPaperSize,
+  type StudioPdfTheme,
+  type StudioPdfWatermarkConfig,
+  type StudioPipelineMeta,
+  type StudioPreviewResult,
+  type StudioRenderMode,
+  type StudioWatermarkColor,
+  type StudioWatermarkPlacement,
+} from './tools/document-studio';
+export {
+  scrubLegacyDocument,
+  DEFAULT_LEGACY_SCRUB_OPTIONS,
+  type LegacyScrubFinding,
+  type LegacyScrubOptions,
+  type LegacyScrubResult,
+} from './tools/legacy-scrubber';
+export {
+  computeSideBySideDiff,
+  type DiffToken,
+  type SideBySideDiffResult,
+  type SideBySideDiffRow,
+  type SideBySideDiffStats,
+} from './tools/text-diff';
+export {
+  autoDetectDocumentEncoding,
+  type AutoDetectCandidate,
+  type AutoDetectionReport,
+  type AutoDetectOptions,
+  type DetectionSignal,
+} from './detection/encoding-autodetect';
+export {
+  extractTextFromImageBuffer,
+  validateOcrImageBuffer,
+  terminateOcrWorkers,
+  MAX_OCR_IMAGE_BYTES,
+  type ImageValidationResult,
+  type OcrExtractionResult,
+  type OcrLanguageOption,
+  type OcrLineItem,
+} from './tools/image-ocr';

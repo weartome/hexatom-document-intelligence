@@ -10,6 +10,25 @@ import type {
   SourceFormat,
   TabularPreview,
 } from '../../converter/types';
+import type {
+  AiSanitizeOptions,
+  AiSanitizeResult,
+} from '../../converter/tools/ai-text-sanitizer';
+import type {
+  PdfToMarkdownResult,
+  StudioDocumentInput,
+  StudioPaperSize,
+  StudioPdfTheme,
+  StudioPdfWatermarkConfig,
+  StudioPipelineMeta,
+  StudioPreviewResult,
+} from '../../converter/tools/document-studio';
+import type {
+  LegacyScrubOptions,
+  LegacyScrubResult,
+} from '../../converter/tools/legacy-scrubber';
+import type { AutoDetectionReport } from '../../converter/detection/encoding-autodetect';
+import type { OcrExtractionResult, OcrLanguageOption } from '../../converter/tools/image-ocr';
 import type { WorkbenchSample } from '../../fixtures/samples';
 
 export interface ProfileSummary extends Omit<MappingProfileDefinition, 'glyphMap' | 'postRules'> {
@@ -131,7 +150,7 @@ export async function inspectFileApi(
 
 export async function downloadExportApi(
   result: ConversionResult,
-  format: 'txt' | 'html' | 'csv' | 'json' | 'jsonl' | 'xlsx' | 'report'
+  format: 'txt' | 'html' | 'csv' | 'json' | 'jsonl' | 'xlsx' | 'docx' | 'report'
 ): Promise<void> {
   const resp = await fetch('/api/export', {
     method: 'POST',
@@ -143,6 +162,10 @@ export async function downloadExportApi(
   const disp = resp.headers.get('Content-Disposition') || '';
   const match = disp.match(/filename="([^"]+)"/);
   const filename = match ? match[1] : `export.${format}`;
+  triggerBlobDownload(blob, filename);
+}
+
+export function triggerBlobDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -151,6 +174,77 @@ export async function downloadExportApi(
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+}
+
+export async function extractPdfToMdApi(file: File): Promise<PdfToMarkdownResult> {
+  const form = new FormData();
+  form.append('file', file);
+  return handleJson(await fetch('/api/studio/pdf-to-md', { method: 'POST', body: form }));
+}
+
+export async function previewStudioDocumentApi(input: StudioDocumentInput): Promise<StudioPreviewResult> {
+  return handleJson(
+    await fetch('/api/studio/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  );
+}
+
+export async function downloadStudioPdfApi(input: StudioDocumentInput): Promise<{ filename: string; pageCount: number }> {
+  const resp = await fetch('/api/studio/render-pdf', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+  if (!resp.ok) {
+    let msg = `PDF export failed (${resp.status})`;
+    try {
+      const errBody = await resp.json();
+      msg = errBody?.error?.message || msg;
+    } catch {}
+    throw new Error(msg);
+  }
+  const blob = await resp.blob();
+  const disp = resp.headers.get('Content-Disposition') || '';
+  const match = disp.match(/filename="([^"]+)"/);
+  const filename = match ? match[1] : 'hexatom_document.pdf';
+  const pageCount = Number(resp.headers.get('X-Hexatom-Page-Count') || '1');
+  triggerBlobDownload(blob, filename);
+  return { filename, pageCount };
+}
+
+export async function downloadStudioDocxApi(params: {
+  title: string;
+  subtitle?: string;
+  content: string;
+}): Promise<string> {
+  const resp = await fetch('/api/studio/export-docx', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  if (!resp.ok) throw new Error('DOCX export failed.');
+  const blob = await resp.blob();
+  const disp = resp.headers.get('Content-Disposition') || '';
+  const match = disp.match(/filename="([^"]+)"/);
+  const filename = match ? match[1] : 'hexatom_document.docx';
+  triggerBlobDownload(blob, filename);
+  return filename;
+}
+
+export async function sanitizeAiTextApi(
+  text: string,
+  options?: Partial<AiSanitizeOptions>
+): Promise<AiSanitizeResult> {
+  return handleJson(
+    await fetch('/api/studio/sanitize-ai-text', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, options }),
+    })
+  );
 }
 
 export async function fetchBatchJobs(): Promise<BatchJob[]> {
@@ -267,4 +361,146 @@ export async function submitReviewDecisionApi(
       body: JSON.stringify(payload),
     })
   );
+}
+
+export async function scrubWorkbenchTextApi(
+  text: string,
+  options?: Partial<LegacyScrubOptions>
+): Promise<LegacyScrubResult> {
+  return handleJson(
+    await fetch('/api/workbench/scrub', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, options }),
+    })
+  );
+}
+
+export interface WorkbenchPdfExportPayload {
+  sourceKind: 'converted' | 'raw';
+  content: string;
+  title?: string;
+  paperSize?: StudioPaperSize;
+  theme?: StudioPdfTheme;
+  includeProvenance?: boolean;
+  pipelineMeta?: StudioPipelineMeta;
+  watermark?: StudioPdfWatermarkConfig;
+}
+
+export async function downloadWorkbenchPdfApi(
+  payload: WorkbenchPdfExportPayload
+): Promise<{ filename: string; pageCount: number; watermarkApplied: boolean }> {
+  const resp = await fetch('/api/workbench/pdf', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!resp.ok) {
+    const body = await resp.json().catch(() => null);
+    throw new Error(body?.error?.message || `PDF export failed (${resp.status})`);
+  }
+  const blob = await resp.blob();
+  const disp = resp.headers.get('Content-Disposition') || '';
+  const match = disp.match(/filename="([^"]+)"/);
+  const filename = match ? match[1] : 'hexatom_workbench_export.pdf';
+  const pageCount = Number(resp.headers.get('X-Hexatom-Page-Count') || '1');
+  const watermarkApplied = resp.headers.get('X-Hexatom-Watermark-Applied') === 'true';
+  const objUrl = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = objUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(objUrl);
+  return { filename, pageCount, watermarkApplied };
+}
+
+export interface MergedBatchPdfExportPayload {
+  granularity: 'file' | 'record';
+  selectedFilenames?: string[];
+  selectedRecordKeys?: string[];
+  title?: string;
+  paperSize?: StudioPaperSize;
+  theme?: StudioPdfTheme;
+  includeCoverPage?: boolean;
+  pageBreakPerDocument?: boolean;
+  watermark?: StudioPdfWatermarkConfig;
+}
+
+export async function downloadMergedBatchPdfApi(
+  jobId: string,
+  payload: MergedBatchPdfExportPayload
+): Promise<{ filename: string; pageCount: number; documentCount: number; watermarkApplied: boolean }> {
+  const resp = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/merge-pdf`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!resp.ok) {
+    const body = await resp.json().catch(() => null);
+    throw new Error(body?.error?.message || `Merged PDF export failed (${resp.status})`);
+  }
+  const blob = await resp.blob();
+  const disp = resp.headers.get('Content-Disposition') || '';
+  const match = disp.match(/filename="([^"]+)"/);
+  const filename = match ? match[1] : `${jobId}_merged.pdf`;
+  const pageCount = Number(resp.headers.get('X-Hexatom-Page-Count') || '1');
+  const documentCount = Number(resp.headers.get('X-Hexatom-Document-Count') || '1');
+  const watermarkApplied = resp.headers.get('X-Hexatom-Watermark-Applied') === 'true';
+  const objUrl = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = objUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(objUrl);
+  return { filename, pageCount, documentCount, watermarkApplied };
+}
+
+export interface DetectEncodingResponse {
+  format: SourceFormat;
+  encoding: string;
+  evidenceLabel: string;
+  autoDetect: AutoDetectionReport;
+}
+
+export async function detectEncodingApi(
+  source: string,
+  sourceEncoding: SourceEncodingOption = 'auto'
+): Promise<DetectEncodingResponse> {
+  return handleJson(
+    await fetch('/api/detect', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source, sourceEncoding }),
+    })
+  );
+}
+
+export interface OcrImageResponse {
+  filename: string;
+  ocr: OcrExtractionResult;
+  conversion: ConversionResult | null;
+}
+
+export async function extractOcrImageApi(
+  image: File | Blob,
+  params: {
+    filename?: string;
+    language: OcrLanguageOption;
+    legacyFont: LegacyFontProfileId;
+    mode: ConversionMode;
+    autoConvert: boolean;
+  }
+): Promise<OcrImageResponse> {
+  const form = new FormData();
+  const safeName = params.filename || (image instanceof File ? image.name : 'scanned-document.png');
+  form.append('image', image, safeName);
+  form.append('language', params.language);
+  form.append('legacyFont', params.legacyFont);
+  form.append('mode', params.mode);
+  form.append('autoConvert', String(params.autoConvert));
+  return handleJson(await fetch('/api/ocr/image', { method: 'POST', body: form }));
 }

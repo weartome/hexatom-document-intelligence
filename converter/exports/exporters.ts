@@ -4,7 +4,98 @@ import { resolveBatchOutputPath } from '../batch/batch-runner';
 import { escapeHtml } from '../normalization/cleanup';
 import type { BatchFileResult, BatchJob, BatchOutputFormat, ConversionResult } from '../types';
 
-export type ExportFormat = 'txt' | 'html' | 'csv' | 'json' | 'jsonl' | 'xlsx' | 'report';
+export type ExportFormat = 'txt' | 'html' | 'csv' | 'json' | 'jsonl' | 'xlsx' | 'docx' | 'report';
+
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+/**
+ * Builds a valid, UTF-8 / Devanagari-safe OpenXML Word (.docx) archive using JSZip.
+ */
+export async function generateDocxBuffer(params: {
+  title: string;
+  bodyText: string;
+  subtitle?: string;
+}): Promise<Buffer> {
+  const zip = new JSZip();
+  const titleXml = escapeXml(params.title || 'Hexatom Converted Document');
+  const subtitleXml = params.subtitle ? escapeXml(params.subtitle) : '';
+  const paragraphs = params.bodyText.replace(/\r\n?/g, '\n').split('\n');
+
+  const bodyParagraphsXml = paragraphs
+    .map((line) => {
+      const escaped = escapeXml(line);
+      return `<w:p><w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Nirmala UI"/><w:sz w:val="22"/></w:rPr><w:t xml:space="preserve">${escaped}</w:t></w:r></w:p>`;
+    })
+    .join('');
+
+  const subtitleParaXml = subtitleXml
+    ? `<w:p><w:pPr><w:spacing w:after="200"/></w:pPr><w:r><w:rPr><w:color w:val="525A54"/><w:sz w:val="18"/></w:rPr><w:t xml:space="preserve">${subtitleXml}</w:t></w:r></w:p>`
+    : '';
+
+  const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p>
+      <w:pPr><w:spacing w:after="120"/></w:pPr>
+      <w:r>
+        <w:rPr><w:b/><w:color w:val="1B5E3F"/><w:sz w:val="32"/></w:rPr>
+        <w:t xml:space="preserve">${titleXml}</w:t>
+      </w:r>
+    </w:p>
+    ${subtitleParaXml}
+    ${bodyParagraphsXml}
+    <w:sectPr>
+      <w:pgSz w:w="11906" w:h="16838"/>
+      <w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>
+    </w:sectPr>
+  </w:body>
+</w:document>`;
+
+  const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>`;
+
+  const rootRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`;
+
+  zip.file('[Content_Types].xml', contentTypesXml);
+  zip.file('_rels/.rels', rootRelsXml);
+  zip.file('word/document.xml', documentXml);
+
+  return zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
+}
+
+export async function exportConversionResultAsync(
+  result: ConversionResult,
+  format: ExportFormat
+): Promise<{ filename: string; mimeType: string; content: Buffer | string }> {
+  const baseName = result.metadata.filename.replace(/\.[^.]+$/, '') || 'converted';
+  if (format === 'docx') {
+    const buf = await generateDocxBuffer({
+      title: result.metadata.filename,
+      subtitle: `Hexatom Unicode Output | Status: ${result.status} | SHA-256: ${result.metadata.sourceSha256.slice(0, 16)}`,
+      bodyText: result.convertedText,
+    });
+    return {
+      filename: `${baseName}_unicode.docx`,
+      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      content: buf,
+    };
+  }
+  return exportConversionResult(result, format);
+}
 
 function csvCell(val: unknown): string {
   const s = String(val ?? '');
@@ -16,7 +107,7 @@ function csvCell(val: unknown): string {
 
 export function exportConversionResult(
   result: ConversionResult,
-  format: ExportFormat
+  format: Exclude<ExportFormat, 'docx'>
 ): { filename: string; mimeType: string; content: Buffer | string } {
   const baseName = result.metadata.filename.replace(/\.[^.]+$/, '') || 'converted';
 
