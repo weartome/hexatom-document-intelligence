@@ -16,10 +16,10 @@
     "local-first",
     "mcp-server"
   ],
-  "homepage": "https://github.com/pranavsahu005/hexatom-document-intelligence#readme",
+  "homepage": "https://github.com/weartome/hexatom-document-intelligence#readme",
   "repository": {
     "type": "git",
-    "url": "https://github.com/pranavsahu005/hexatom-document-intelligence.git"
+    "url": "https://github.com/weartome/hexatom-document-intelligence.git"
   },
   "type": "module",
   "scripts": {

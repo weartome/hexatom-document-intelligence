@@ -1,0 +1,46 @@
+erDiagram
+  CONVERSION_RESULT ||--|{ TEXT_RUN : contains
+  CONVERSION_RESULT ||--|{ PIPELINE_STAGE : audits
+  CONVERSION_RESULT ||--o{ REVIEW_ITEM : enqueues
+  BATCH_JOB ||--|{ BATCH_FILE_RESULT : tracks
+  BATCH_FILE_RESULT ||--o{ EXECUTION_LOG : streams
+  BATCH_JOB ||--o{ COLUMN_MAPPING : applies
+
+  CONVERSION_RESULT {
+    string id
+    string status
+    string sourceSha256
+    string detectedFormat
+    string detectedEncoding
+    number durationMs
+  }
+  TEXT_RUN {
+    number index
+    string sourceFontName
+    string mappingProfile
+    string status
+  }
+  REVIEW_ITEM {
+    string id
+    string filename
+    string decision
+    string approvedUnicode
+  }
+  BATCH_JOB {
+    string id
+    string status
+    number totalFiles
+    number processedRecords
+    number throughputRecPerSec
+  }
+  BATCH_FILE_RESULT {
+    string filename
+    string status
+    number recordCount
+    number warningCount
+  }
+  COLUMN_MAPPING {
+    string sourceColumn
+    string targetField
+    string fontOverride
+  }

@@ -5,7 +5,7 @@
 <br />
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-1B5E3F?style=for-the-badge)](./LICENSE)
-[![CI](https://img.shields.io/github/actions/workflow/status/pranavsahu005/hexatom-document-intelligence/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/pranavsahu005/hexatom-document-intelligence/actions/workflows/ci.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/weartome/hexatom-document-intelligence/ci.yml?branch=main&style=for-the-badge&logo=githubactions&logoColor=white&label=CI)](https://github.com/weartome/hexatom-document-intelligence/actions/workflows/ci.yml)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7.0.2-1B5E3F?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Node.js](https://img.shields.io/badge/Node.js-20%2B-191C1A?style=for-the-badge&logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 [![React](https://img.shields.io/badge/React-19.0.1-1B5E3F?style=for-the-badge&logo=react&logoColor=white)](https://react.dev/)
@@ -324,24 +324,24 @@ erDiagram
 mindmap
   root((Hexatom))
     Ingestion
-      "RTF 1.9.1 State Machine"
-      "Access MDB & ACCDB"
-      "Excel XLSX, CSV, TSV"
-      "Read-Only SQLite & Safe ZIP"
+      RTF 1.9.1 State Machine
+      Access MDB and ACCDB
+      Excel XLSX, CSV, TSV
+      Read-Only SQLite and Safe ZIP
     Engine
-      "Versioned Profiles 2026.11.1"
-      "DevLys 010 / 020 & Kruti Dev"
-      "Myanmar Zawgyi"
-      "Separate Unicode NFC Stage"
+      Versioned Profiles 2026.11.1
+      DevLys 010/020 and Kruti Dev
+      Myanmar Zawgyi
+      Separate Unicode NFC Stage
     Workbench UI
-      "2-Col Converter + Bottom Pipeline"
-      "Batch Recharts Telemetry"
-      "Schema Column Visualizer"
-      "Human Review Queue (EN / HI)"
+      Two-Column Converter and Pipeline
+      Batch Recharts Telemetry
+      Schema Column Visualizer
+      Human Review Queue EN and HI
     Automation
-      "Local REST API + OpenAPI 3.1"
-      "Node CLI & Python DB Parser"
-      "Stdio MCP Agent Server"
+      Local REST API and OpenAPI 3.1
+      Node CLI and Python DB Parser
+      Stdio MCP Agent Server
 ```
 
 ### 6.5 Development & CI/CD Verification Workflow

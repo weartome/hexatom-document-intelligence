@@ -22,6 +22,6 @@ For the full threat model and production deployment hardening checklist, see [`d
 If you discover a security vulnerability (for example: parser crash on crafted RTF/MDB input, path traversal bypass, SQL identifier injection, or XSS in exported HTML):
 
 1. **Do not** disclose the vulnerability in a public GitHub issue or attach real patient/private records.
-2. Open a private security advisory via the **GitHub Security Advisories** tab on [`pranavsahu005/hexatom-document-intelligence`](https://github.com/pranavsahu005/hexatom-document-intelligence/security/advisories/new) or contact the maintainer privately via [LinkedIn](https://www.linkedin.com/in/pranav-sahu-bb86b8234).
+2. Open a private security advisory via the **GitHub Security Advisories** tab on [`weartome/hexatom-document-intelligence`](https://github.com/weartome/hexatom-document-intelligence/security/advisories/new) or contact the maintainer privately via [LinkedIn](https://www.linkedin.com/in/pranav-sahu-bb86b8234).
 3. Include a minimal **synthetic, de-identified** reproduction file, expected behavior, and observed behavior.
 4. We aim to acknowledge reports within 72 hours and ship a verified fix with a regression test.

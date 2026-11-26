@@ -39,7 +39,7 @@ Follow this 4-step workflow to add a new regional/legacy font profile (e.g., Shu
 ## Local Development Workflow
 
 ```bash
-git clone https://github.com/pranavsahu005/hexatom-document-intelligence.git
+git clone https://github.com/weartome/hexatom-document-intelligence.git
 cd hexatom-document-intelligence
 npm install
 cp .env.example .env

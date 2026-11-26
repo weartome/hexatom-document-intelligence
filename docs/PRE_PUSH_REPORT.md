@@ -22,7 +22,7 @@ Executed prior to public GitHub release of **`hexatom-document-intelligence`** (
 
 ## Overall Verdict
 
-**PUBLIC RELEASE PASS** — Repository is clean, sanitized, tested, and safe to publish as a **Public** GitHub repository under `pranavsahu005/hexatom-document-intelligence` (MIT License).
+**PUBLIC RELEASE PASS** — Repository is clean, sanitized, tested, and safe to publish as a **Public** GitHub repository under `weartome/hexatom-document-intelligence` (MIT License).
 
 ---
 

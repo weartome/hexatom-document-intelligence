@@ -1,0 +1,37 @@
+flowchart LR
+  subgraph Client["React 19 SPA (src/)"]
+    Workbench["ConverterWorkbench"]
+    BatchUI["BatchWorkspace + Recharts"]
+    ProfilesUI["MappingProfiles + ReviewQueue"]
+  end
+
+  subgraph Server["Express Local API (server.ts)"]
+    Middleware["Security Headers + Rate Limit + Zod"]
+    RestAPI["REST Endpoints (/api/*)"]
+  end
+
+  subgraph Core["Deterministic Engine (converter/)"]
+    Pipeline["7-Stage Pipeline + SHA-256"]
+    Parsers["RTF 1.9.1 + XLSX/DOCX/SQLite/MDB/ZIP"]
+    Transforms["DevLys / Kruti Dev / Zawgyi + NFC"]
+    BatchMgr["Chunked BatchRunner + Exporters"]
+  end
+
+  subgraph Headless["Headless & External Tools"]
+    CLI["cli/hexatome-convert.ts"]
+    PyDB["engine/database_parser.py"]
+    MCP["agent-tools/hexatome-mcp-server.ts"]
+  end
+
+  Workbench --> Middleware
+  BatchUI --> Middleware
+  ProfilesUI --> Middleware
+  Middleware --> RestAPI
+  RestAPI --> Pipeline
+  RestAPI --> BatchMgr
+  Pipeline --> Parsers
+  Pipeline --> Transforms
+  BatchMgr --> Pipeline
+  CLI --> Pipeline
+  MCP --> RestAPI
+  PyDB -. "Read-Only Schema + Chunks" .-> RestAPI
