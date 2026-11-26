@@ -1,0 +1,18 @@
+sequenceDiagram
+    autonumber
+    participant User as User / CLI / Agent
+    participant API as Express Server (server.ts)
+    participant Extract as Container Extractor (RTF / MDB / XLSX / SQLite)
+    participant Engine as Hexatom Core Pipeline (converter/)
+    participant Queue as Human Review Queue
+
+    User->>API: Submit raw text or upload container (.rtf / .mdb / .xlsx / .csv / .sqlite)
+    API->>API: Validate schema (Zod), enforce 250 MB cap & rate limit
+    API->>Extract: Hash raw bytes (SHA-256) & parse read-only container
+    Extract-->>Engine: Structured runs with explicit RTF fonttbl / encoding evidence
+    Engine->>Engine: 7-stage deterministic transform (preserve English & valid Unicode)
+    alt Uncertain glyphs or unsupported legacy font
+        Engine-->>Queue: Flag low-confidence segment with exact warning & evidence
+    end
+    Engine-->>API: ConversionResult (unicode, confidence, sha256, warnings, stats)
+    API-->>User: Verified Unicode + forensic audit summary + CSV/JSON/HTML/ZIP export

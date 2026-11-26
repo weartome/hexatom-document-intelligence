@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 180" width="1200" height="180" role="img" aria-label="Hexatom Universal Document Intelligence">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#121614" />
+      <stop offset="55%" stop-color="#18241E" />
+      <stop offset="100%" stop-color="#121413" />
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#1B5E3F" />
+      <stop offset="50%" stop-color="#3A9668" />
+      <stop offset="100%" stop-color="#48B07E" />
+    </linearGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#48B07E" fill-opacity="0.16" />
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="180" rx="10" fill="url(#bg)" />
+  <rect width="1200" height="180" rx="10" fill="url(#dots)" />
+  <rect x="0" y="0" width="1200" height="3" fill="url(#accent)" />
+  <rect x="0.5" y="0.5" width="1199" height="179" rx="10" fill="none" stroke="#2D3831" stroke-width="1" />
+
+  <!-- Geometric Hexatom Emblem -->
+  <g transform="translate(56, 52)">
+    <polygon points="38,4 70,22 70,58 38,76 6,58 6,22" fill="#1B5E3F" fill-opacity="0.28" stroke="#48B07E" stroke-width="2.5" />
+    <polygon points="38,16 58,28 58,52 38,64 18,52 18,28" fill="none" stroke="#3A9668" stroke-width="1.25" stroke-opacity="0.7" />
+    <circle cx="38" cy="40" r="8" fill="#48B07E" />
+  </g>
+
+  <!-- Title & Tagline -->
+  <text x="154" y="84" fill="#ECEEEB" font-family="Plus Jakarta Sans, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="34" font-weight="700" letter-spacing="-0.6">
+    Hexatom Universal Document Intelligence
+  </text>
+  <text x="154" y="116" fill="#9CA59E" font-family="DM Sans, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="16" font-weight="400">
+    Local-First Deterministic Legacy RTF, DevLys 010/020, Kruti Dev 010, Zawgyi, Access (.mdb), Excel &amp; SQLite Recovery Studio
+  </text>
+
+  <!-- Right Provenance Spec Box -->
+  <g transform="translate(950, 56)">
+    <rect width="196" height="68" rx="6" fill="#191C1A" stroke="#2D3831" stroke-width="1" />
+    <text x="16" y="25" fill="#48B07E" font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="11" font-weight="600">
+      ENGINE v1.0.0 · LOCAL
+    </text>
+    <text x="16" y="43" fill="#ECEEEB" font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="11">
+      SHA-256 Provenance
+    </text>
+    <text x="16" y="58" fill="#9CA59E" font-family="JetBrains Mono, ui-monospace, Menlo, monospace" font-size="10">
+      Zero External AI Calls
+    </text>
+  </g>
+</svg>

@@ -1,0 +1,66 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --bg-canvas: #F8F8F6;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F1F2EE;
+  --border-hairline: #E0E3DC;
+  --text-primary: #181B18;
+  --text-muted: #525A54;
+  --accent-primary: #1B5E3F;
+  --accent-hover: #144830;
+  --status-ok: #1B6B46;
+  --status-warn: #945B00;
+  --status-err: #B42318;
+  color-scheme: light;
+}
+
+.dark {
+  --bg-canvas: #121413;
+  --bg-surface: #191C1A;
+  --bg-subtle: #222623;
+  --border-hairline: #2D322E;
+  --text-primary: #ECEEEB;
+  --text-muted: #9CA59E;
+  --accent-primary: #3A9668;
+  --accent-hover: #4BAE7C;
+  --status-ok: #48B07E;
+  --status-warn: #E0A038;
+  --status-err: #F06A60;
+  color-scheme: dark;
+}
+
+@layer base {
+  body {
+    font-family: "DM Sans", "Noto Sans Devanagari", system-ui, -apple-system, sans-serif;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    line-height: 1.5;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, sans-serif;
+  }
+
+  code, pre, .font-mono {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .font-devanagari {
+    font-family: "Noto Sans Devanagari", "DM Sans", system-ui, sans-serif;
+    line-height: 1.75;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

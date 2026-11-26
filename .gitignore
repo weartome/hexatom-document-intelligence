@@ -1,0 +1,26 @@
+# Dependencies & build output
+node_modules/
+build/
+dist/
+coverage/
+
+# Environment secrets (keep .env.example only)
+.env
+.env.local
+.env.*
+!.env.example
+
+# Sensitive local database archives & binary dumps
+*.mdb
+*.accdb
+*.sqlite
+*.sqlite3
+*.db
+
+# Python & OS caches / logs
+__pycache__/
+*.py[cod]
+.DS_Store
+Thumbs.db
+*.log
+.playwright-cli/

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hexatom — Legacy Text Recovery &amp; Unicode Conversion Studio</title>
+    <meta
+      name="description"
+      content="Local-first deterministic legacy document recovery studio for RTF, DevLys 010/020, Kruti Dev 010, Myanmar Zawgyi, Access (.mdb), Excel, CSV &amp; SQLite."
+    />
+    <meta property="og:site_name" content="Hexatom Document Intelligence" />
+    <meta property="og:title" content="Hexatom — Legacy Text Recovery &amp; Unicode Conversion Studio" />
+    <meta
+      property="og:description"
+      content="Recover mixed-encoding RTF, DevLys 010/020, Kruti Dev 010, Myanmar Zawgyi, Access (.mdb), Excel &amp; SQLite archives into verified Unicode locally with zero external AI calls."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Hexatom — Legacy Text Recovery &amp; Unicode Conversion Studio" />
+    <meta
+      name="twitter:description"
+      content="Local-first deterministic legacy document recovery studio &amp; Unicode conversion pipeline with Web UI, CLI, REST API, Python SDK &amp; MCP server."
+    />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Hexatom Document Intelligence",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "All",
+        "license": "https://opensource.org/licenses/MIT",
+        "description": "Local-first deterministic legacy document recovery studio and Unicode conversion pipeline for RTF, DevLys 010/020, Kruti Dev 010, Myanmar Zawgyi, Access (.mdb), Excel, CSV, and SQLite.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem('hexatome_theme') || 'system';
+          var isDark = pref === 'dark' || (pref === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (isDark) document.documentElement.classList.add('dark');
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-[#F8F8F6] text-[#181B18] dark:bg-[#121413] dark:text-[#ECEEEB] antialiased">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
