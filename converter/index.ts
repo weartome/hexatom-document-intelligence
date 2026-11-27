@@ -114,3 +114,19 @@ export {
   type OcrLanguageOption,
   type OcrLineItem,
 } from './tools/image-ocr';
+export {
+  buildBatchSummaryReportData,
+  generateBatchSummaryPdfBuffer,
+  type BatchAnomalyItem,
+  type BatchSummaryPdfOptions,
+  type BatchSummaryPdfResult,
+  type BatchSummaryReportData,
+  type DetectedEncodingStat,
+} from './tools/batch-summary-pdf';
+export {
+  detectLanguageAndEncodingHeuristics,
+  type HeuristicPatternMatch,
+  type LanguageDetectionReport,
+  type LanguageHeuristicAlternative,
+} from './detection/language-heuristics';
+

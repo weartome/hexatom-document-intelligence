@@ -7,6 +7,7 @@ import {
   Clock,
   Database,
   Download,
+  FileBarChart2,
   FileSpreadsheet,
   FileText,
   FolderTree,
@@ -32,6 +33,7 @@ import { UI_COPY, type UiLang } from '../i18n';
 import {
   cancelBatchJobApi,
   downloadBatchFileApi,
+  downloadBatchSummaryPdfApi,
   fetchBatchJobById,
   fetchBatchJobs,
   inspectFileApi,
@@ -60,6 +62,7 @@ import {
 import { BatchExecutionLogsPane } from './BatchExecutionLogsPane';
 import { BatchIntegrityPanel } from './BatchIntegrityPanel';
 import { BatchMergePdfPanel } from './BatchMergePdfPanel';
+import { BatchSummaryReportCard } from './BatchSummaryReportCard';
 import { BatchStatusDashboard } from './BatchStatusDashboard';
 import { PipelineIntegrationGuide } from './PipelineIntegrationGuide';
 import { SchemaMappingVisualizer } from './SchemaMappingVisualizer';
@@ -606,6 +609,23 @@ export const BatchWorkspace: React.FC<Props> = ({ lang }) => {
       setTimeout(() => setDownloadToast(null), 3000);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Download failed.');
+    } finally {
+      setDownloadingKey(null);
+    }
+  };
+
+  const handleQuickSummaryPdf = async () => {
+    if (!activeJob) return;
+    setErrorMsg(null);
+    setDownloadingKey('summary-pdf');
+    try {
+      const res = await downloadBatchSummaryPdfApi(activeJob.id);
+      setDownloadToast(
+        `Downloaded ${res.filename} (${res.pageCount}p, ${res.filesCount} files, ${res.anomaliesCount} anomalies)`
+      );
+      setTimeout(() => setDownloadToast(null), 3500);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Conversion Summary PDF download failed.');
     } finally {
       setDownloadingKey(null);
     }
@@ -1437,6 +1457,16 @@ export const BatchWorkspace: React.FC<Props> = ({ lang }) => {
               </button>
               <button
                 type="button"
+                data-testid="download-batch-summary-pdf"
+                disabled={downloadingKey !== null}
+                onClick={handleQuickSummaryPdf}
+                className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium rounded-sm border border-[#1B5E3F]/50 dark:border-[#3A9668]/50 bg-[#EEF5F1] dark:bg-[#192820] text-[#1B5E3F] dark:text-[#48B07E] hover:border-[#1B5E3F] transition-colors whitespace-nowrap"
+              >
+                <FileBarChart2 className="w-3.5 h-3.5" aria-hidden="true" />
+                {downloadingKey === 'summary-pdf' ? 'Building PDF...' : 'Summary PDF'}
+              </button>
+              <button
+                type="button"
                 data-testid="download-batch-zip"
                 disabled={downloadingKey !== null}
                 onClick={() => handleDownload('zip')}
@@ -1537,6 +1567,15 @@ export const BatchWorkspace: React.FC<Props> = ({ lang }) => {
             job={activeJob}
             activeErrorCategory={errorCategoryFilter}
             onSelectErrorCategory={setErrorCategoryFilter}
+          />
+
+          {/* Conversion Summary Report (PDF) Generator */}
+          <BatchSummaryReportCard
+            job={activeJob}
+            onGenerated={(msg) => {
+              setDownloadToast(msg);
+              setTimeout(() => setDownloadToast(null), 3500);
+            }}
           />
 
           {/* Batch Merge to Single Watermarked PDF Utility */}

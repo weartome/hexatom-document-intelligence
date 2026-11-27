@@ -11,6 +11,7 @@ import {
   FileUp,
   Info,
   Keyboard,
+  Languages,
   ScanText,
   Search,
   SlidersHorizontal,
@@ -36,6 +37,7 @@ import { UI_COPY, type UiLang } from '../i18n';
 import { convertFileApi, convertTextApi, downloadExportApi } from '../services/api';
 import { EncodingAutoDetectBanner } from './EncodingAutoDetectBanner';
 import { SideBySideDiffViewer } from './SideBySideDiffViewer';
+import { WorkbenchDetectLanguagePanel } from './WorkbenchDetectLanguagePanel';
 import { WorkbenchOcrPanel } from './WorkbenchOcrPanel';
 import { WorkbenchPdfExportPanel } from './WorkbenchPdfExportPanel';
 import { WorkbenchScrubPanel } from './WorkbenchScrubPanel';
@@ -113,9 +115,10 @@ export const ConverterWorkbench: React.FC<Props> = ({
   const [selectedRun, setSelectedRun] = useState<TextRun | null>(null);
   const [inspectedCharIdx, setInspectedCharIdx] = useState<number>(0);
 
-  // Keyboard Shortcut Manager, OCR, Scrubber, PDF Watermark & Export Menu state
+  // Keyboard Shortcut Manager, Detect Language, OCR, Scrubber, PDF Watermark & Export Menu state
   const [shortcutsEnabled, setShortcutsEnabled] = useState(true);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [detectLangPanelOpen, setDetectLangPanelOpen] = useState(false);
   const [ocrPanelOpen, setOcrPanelOpen] = useState(false);
   const [scrubPanelOpen, setScrubPanelOpen] = useState(false);
   const [pdfPanelOpen, setPdfPanelOpen] = useState(false);
@@ -149,17 +152,21 @@ export const ConverterWorkbench: React.FC<Props> = ({
   const handleConvert = async (
     overrideText?: string,
     overrideFilename?: string,
-    overrideFormat?: 'rtf' | 'txt' | 'csv'
+    overrideFormat?: 'rtf' | 'txt' | 'csv',
+    overrideLegacyFont?: LegacyFontProfileId,
+    overrideEncoding?: SourceEncodingOption
   ) => {
     setErrorMsg(null);
     setSelectedRun(null);
+    const effectiveLegacyFont = overrideLegacyFont ?? legacyFont;
+    const effectiveSourceEncoding = overrideEncoding ?? sourceEncoding;
 
     if (inputTab === 'upload' && selectedFile && !overrideText) {
       setLoading(true);
       try {
         const res = await convertFileApi(selectedFile, {
-          sourceEncoding,
-          legacyFont,
+          sourceEncoding: effectiveSourceEncoding,
+          legacyFont: effectiveLegacyFont,
           mode,
           normalizeUnicode,
           preserveLineBreaks,
@@ -199,8 +206,8 @@ export const ConverterWorkbench: React.FC<Props> = ({
       const res = await convertTextApi({
         source: textToConvert,
         sourceFormat: overrideFormat ?? 'auto',
-        sourceEncoding,
-        legacyFont,
+        sourceEncoding: effectiveSourceEncoding,
+        legacyFont: effectiveLegacyFont,
         mode,
         normalizeUnicode,
         preserveLineBreaks,
@@ -332,10 +339,11 @@ export const ConverterWorkbench: React.FC<Props> = ({
       keysDisplay: 'Esc',
       description: 'Dismiss open shortcut, scrubber, PDF, or export menus.',
       allowInInput: true,
-      match: (e) => e.key === 'Escape' && (shortcutsOpen || exportMenuOpen || ocrPanelOpen || scrubPanelOpen || pdfPanelOpen),
+      match: (e) => e.key === 'Escape' && (shortcutsOpen || exportMenuOpen || detectLangPanelOpen || ocrPanelOpen || scrubPanelOpen || pdfPanelOpen),
       action: () => {
         setShortcutsOpen(false);
         setExportMenuOpen(false);
+        setDetectLangPanelOpen(false);
         setOcrPanelOpen(false);
         setScrubPanelOpen(false);
         setPdfPanelOpen(false);
@@ -401,7 +409,28 @@ export const ConverterWorkbench: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => {
+              setDetectLangPanelOpen((v) => !v);
+              setOcrPanelOpen(false);
+              setScrubPanelOpen(false);
+              setPdfPanelOpen(false);
+              setShortcutsOpen(false);
+            }}
+            aria-expanded={detectLangPanelOpen}
+            data-testid="workbench-detect-lang-toggle"
+            className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium rounded-sm border transition-colors whitespace-nowrap ${
+              detectLangPanelOpen
+                ? 'border-[#1B5E3F] dark:border-[#3A9668] bg-[#1B5E3F] dark:bg-[#3A9668] text-white'
+                : 'border-[#E0E3DC] dark:border-[#2D322E] bg-[#F8F8F6] dark:bg-[#121413] text-[#525A54] dark:text-[#9CA59E] hover:border-[#1B5E3F] hover:text-[#181B18] dark:hover:text-[#ECEEEB]'
+            }`}
+          >
+            <Languages className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Detect Language</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               setOcrPanelOpen((v) => !v);
+              setDetectLangPanelOpen(false);
               setScrubPanelOpen(false);
               setPdfPanelOpen(false);
               setShortcutsOpen(false);
@@ -421,6 +450,7 @@ export const ConverterWorkbench: React.FC<Props> = ({
             type="button"
             onClick={() => {
               setScrubPanelOpen((v) => !v);
+              setDetectLangPanelOpen(false);
               setOcrPanelOpen(false);
               setPdfPanelOpen(false);
               setShortcutsOpen(false);
@@ -451,6 +481,7 @@ export const ConverterWorkbench: React.FC<Props> = ({
             type="button"
             onClick={() => {
               setPdfPanelOpen((v) => !v);
+              setDetectLangPanelOpen(false);
               setOcrPanelOpen(false);
               setScrubPanelOpen(false);
               setShortcutsOpen(false);
@@ -470,6 +501,7 @@ export const ConverterWorkbench: React.FC<Props> = ({
             type="button"
             onClick={() => {
               setShortcutsOpen((v) => !v);
+              setDetectLangPanelOpen(false);
               setOcrPanelOpen(false);
               setScrubPanelOpen(false);
               setPdfPanelOpen(false);
@@ -486,6 +518,32 @@ export const ConverterWorkbench: React.FC<Props> = ({
           </button>
         </div>
       </div>
+
+      {/* Heuristic Language & Encoding Detection Utility Panel */}
+      {detectLangPanelOpen && (
+        <WorkbenchDetectLanguagePanel
+          sourceText={sourceText}
+          sourceEncoding={sourceEncoding}
+          selectedProfile={legacyFont}
+          onLoadSampleProbe={(sampleText, sampleName) => {
+            setSelectedFile(null);
+            setInputTab('paste');
+            onSourceChange(sampleText, sampleName);
+            showToast(`Loaded ${sampleName} for language heuristic analysis`);
+          }}
+          onApplyRecommendation={(profile, encoding) => {
+            setLegacyFont(profile);
+            if (encoding) setSourceEncoding(encoding);
+            showToast(`Applied recommended mapping: ${profile}`);
+          }}
+          onApplyAndConvert={(profile, encoding) => {
+            setLegacyFont(profile);
+            if (encoding) setSourceEncoding(encoding);
+            void handleConvert(undefined, undefined, undefined, profile, encoding);
+          }}
+          onClose={() => setDetectLangPanelOpen(false)}
+        />
+      )}
 
       {/* Legacy Document Image OCR & Auto-Conversion Panel */}
       {ocrPanelOpen && (
@@ -779,7 +837,10 @@ export const ConverterWorkbench: React.FC<Props> = ({
                 <option value="devlys-010">Force DevLys 010</option>
                 <option value="kruti-dev-010">Force Kruti Dev 010</option>
                 <option value="myanmar-zawgyi">Force Myanmar Zawgyi</option>
+                <option value="unicode-myanmar">Force Unicode Myanmar</option>
                 <option value="unicode-devanagari">Force Unicode Devanagari</option>
+                <option value="preeti-nepali">Force Preeti (Nepali)</option>
+                <option value="english-ascii">Force English / Latin</option>
                 <option value="preserve-raw">Preserve Raw (No Remap)</option>
               </select>
             </div>

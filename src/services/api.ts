@@ -459,6 +459,46 @@ export async function downloadMergedBatchPdfApi(
   return { filename, pageCount, documentCount, watermarkApplied };
 }
 
+export interface BatchSummaryPdfPayload {
+  title?: string;
+  paperSize?: 'a4' | 'letter';
+  includeErrorLogs?: boolean;
+  includeAnomalyRecords?: boolean;
+}
+
+export async function downloadBatchSummaryPdfApi(
+  jobId: string,
+  payload: BatchSummaryPdfPayload = {}
+): Promise<{
+  filename: string;
+  pageCount: number;
+  filesCount: number;
+  encodingsCount: number;
+  anomaliesCount: number;
+  errorLogsCount: number;
+}> {
+  const resp = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/summary-pdf`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!resp.ok) {
+    const body = await resp.json().catch(() => null);
+    throw new Error(body?.error?.message || `Conversion Summary PDF export failed (${resp.status})`);
+  }
+  const blob = await resp.blob();
+  const disp = resp.headers.get('Content-Disposition') || '';
+  const match = disp.match(/filename="([^"]+)"/);
+  const filename = match ? match[1] : `hexatom_summary_report_${jobId}.pdf`;
+  const pageCount = Number(resp.headers.get('X-Hexatom-Page-Count') || '1');
+  const filesCount = Number(resp.headers.get('X-Hexatom-Files-Count') || '0');
+  const encodingsCount = Number(resp.headers.get('X-Hexatom-Encodings-Count') || '0');
+  const anomaliesCount = Number(resp.headers.get('X-Hexatom-Anomalies-Count') || '0');
+  const errorLogsCount = Number(resp.headers.get('X-Hexatom-Error-Logs-Count') || '0');
+  triggerBlobDownload(blob, filename);
+  return { filename, pageCount, filesCount, encodingsCount, anomaliesCount, errorLogsCount };
+}
+
 export interface DetectEncodingResponse {
   format: SourceFormat;
   encoding: string;

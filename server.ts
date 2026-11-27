@@ -19,6 +19,7 @@ import {
   extractDocumentFromBuffer,
   extractPdfToMarkdown,
   extractTextFromImageBuffer,
+  generateBatchSummaryPdfBuffer,
   generateDocxBuffer,
   generateMergedBatchPdfBuffer,
   generatePdfBuffer,
@@ -195,6 +196,10 @@ export function buildOpenApiSpec() {
       '/api/jobs/{id}/cancel': { post: { summary: 'Cancel an active batch job' } },
       '/api/jobs/{id}/results': { get: { summary: 'Download batch results (json, csv, jsonl, xlsx)' } },
       '/api/jobs/{id}/report': { get: { summary: 'Download structured batch audit manifest JSON' } },
+      '/api/jobs/{id}/summary-pdf': {
+        get: { summary: 'Download Conversion Summary Report PDF (files, detected encodings, anomalies, error logs)' },
+        post: { summary: 'Generate custom Conversion Summary Report PDF with configurable sections and paper size' },
+      },
     },
   };
 }
@@ -1153,6 +1158,71 @@ export function createApp() {
     res.setHeader('Content-Disposition', `attachment; filename="${sanitizeFilename(exported.filename)}"`);
     res.send(exported.content);
   });
+
+  const summaryPdfSchema = z.object({
+    title: z.string().max(200).optional(),
+    paperSize: z.enum(['a4', 'letter']).optional(),
+    includeErrorLogs: z.boolean().optional(),
+    includeAnomalyRecords: z.boolean().optional(),
+    maxLogEntries: z.number().int().min(10).max(250).optional(),
+    maxAnomalyRows: z.number().int().min(10).max(250).optional(),
+  });
+
+  const handleBatchSummaryPdf = async (req: express.Request, res: express.Response) => {
+    const job = batchManager.getJob(req.params.id);
+    if (!job) {
+      return res.status(404).json({
+        error: { code: 'JOB_NOT_FOUND', message: 'Batch job not found.', requestId: res.locals.requestId },
+      });
+    }
+
+    const rawInput =
+      req.method === 'GET'
+        ? {
+            paperSize: req.query.paperSize === 'letter' ? 'letter' : req.query.paperSize === 'a4' ? 'a4' : undefined,
+            includeErrorLogs:
+              req.query.includeErrorLogs === undefined ? undefined : req.query.includeErrorLogs !== 'false',
+            includeAnomalyRecords:
+              req.query.includeAnomalyRecords === undefined ? undefined : req.query.includeAnomalyRecords !== 'false',
+            title: typeof req.query.title === 'string' ? req.query.title : undefined,
+          }
+        : req.body ?? {};
+
+    const parsed = summaryPdfSchema.safeParse(rawInput);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: {
+          code: 'INVALID_SUMMARY_PDF_INPUT',
+          message: 'Provide valid conversion summary PDF options.',
+          details: parsed.error.flatten(),
+          requestId: res.locals.requestId,
+        },
+      });
+    }
+
+    try {
+      const pdf = await generateBatchSummaryPdfBuffer(job, parsed.data);
+      res.setHeader('Content-Type', pdf.mimeType);
+      res.setHeader('Content-Disposition', `attachment; filename="${sanitizeFilename(pdf.filename)}"`);
+      res.setHeader('X-Hexatom-Page-Count', String(pdf.pageCount));
+      res.setHeader('X-Hexatom-Files-Count', String(pdf.filesSummarized));
+      res.setHeader('X-Hexatom-Encodings-Count', String(pdf.encodingsDetected));
+      res.setHeader('X-Hexatom-Anomalies-Count', String(pdf.anomaliesCount));
+      res.setHeader('X-Hexatom-Error-Logs-Count', String(pdf.errorLogsCount));
+      res.send(pdf.buffer);
+    } catch (err) {
+      res.status(500).json({
+        error: {
+          code: 'BATCH_SUMMARY_PDF_ERROR',
+          message: err instanceof Error ? err.message : 'Failed to generate Conversion Summary Report PDF.',
+          requestId: res.locals.requestId,
+        },
+      });
+    }
+  };
+
+  app.get('/api/jobs/:id/summary-pdf', handleBatchSummaryPdf);
+  app.post('/api/jobs/:id/summary-pdf', handleBatchSummaryPdf);
 
   // Conversion History (local session)
   app.get('/api/history', (_req, res) => {
