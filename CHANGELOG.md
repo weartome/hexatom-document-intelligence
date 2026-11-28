@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — 2026-11-28
+- **Temporary Data Inspector (JSON) & Show Input Snapshot**: Added a dismissible diagnostic `Data Inspector (Temp JSON)` panel inside `ConverterWorkbench` (`Utilities` menu) showing formatted JSON for raw input, RTF brace balance, auto-detection signals, font tables, pipeline stages, intermediate runs, and warnings (pre- and post-conversion, with section tabs, live filter, copy, and `.json` export), plus a `Show Input Snapshot` toggle in the Results header for side-by-side raw RTF vs parsed Unicode verification with synchronized scrolling.
+- **ConverterWorkbench Export to PDF (`jsPDF`)**: Added client-side Unicode/Devanagari PDF report generation (`src/utils/jspdfReport.ts`) with executive metadata header, SHA-256 provenance, multi-page Devanagari canvas rendering, diagnostics section, and one-click `Export to PDF` button in the Results header.
+- **Global Keyboard Shortcut Manager**: Added app-wide shortcut handling in `src/App.tsx` (`Ctrl+S` save output, `Ctrl+N` / `Alt+N` new blank document, `Ctrl+Shift+H` toggle History panel, `Ctrl+Shift+P` export PDF report, `?` shortcuts reference modal) with non-blocking toast notifications and `GlobalShortcutsModal`.
+- **TSV + Embedded/Partial RTF Recovery & Decluttered Workbench**: Hardened `converter/pipeline.ts` and `converter/detection/detector.ts` to parse multi-line Access/Excel TSV pastes with embedded `{\rtf1...}` cells, leading orphan RTF tails, and trailing truncated headers without corrupting English columns, dates, or BP readings; consolidated 6 specialist toolbar toggles into one `Utilities` dropdown menu and fixed multi-RTF font table React keys.
+- **README Screenshot Grid Balance**: Added full-page dark-mode capture `docs/screenshots/workbench-diff-pdf-dark.png` below `profiles-view.png` to eliminate empty vertical space beside `batch-dashboard-dark.png` on GitHub.
+
 ## Unreleased — 2026-11-27
 - **BatchWorkspace Export Metadata CSV**: Added `GET /api/jobs/:id/metadata-csv`, `buildBatchMetadataCsv`, per-file `detectedEncoding` and `convertedAtUtc` tracking in `BatchRunner`, and the `Export Metadata` CSV download control in `BatchWorkspace`.
 - **BatchWorkspace 50-Line Pre-Processing Preview Modal**: Added `POST /api/jobs/preview`, `buildBatchPreprocessPreview`, and `BatchPreprocessPreviewModal` so users can inspect the first 50 lines of queued documents side-by-side (raw legacy vs predicted Unicode), switch profile/encoding overrides live, and apply them directly to the batch.

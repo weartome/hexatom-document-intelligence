@@ -355,18 +355,48 @@ export function classifyPlainTextSegment(text: string): PlainTextProfileClassifi
     };
   }
 
-  // Domain-agnostic Latin/English evidence: ALL-CAPS codes (e.g. ITEM-25, CODE-500) or common English words
-  const words = trimmed.split(/[\s,()/:]+/).filter(Boolean);
+  // Guard pure numbers, dates (02-Oct-26, 2026-10-02, 02/10/2026), ratios (130/80), and numeric unit tokens (2cc, 500mg, x 10)
+  if (
+    /^[+-]?\d+(?:[.,:/-]\d+)*(?:\s*(?:cc|ml|mg|gm|g|kg|mcg|iu|cm|mm|%|x\s*\d+))?$/i.test(trimmed) ||
+    /^\d{1,2}[-/\s](?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*[-/\s]\d{2,4}$/i.test(trimmed) ||
+    /^(?:x\s*\d+|\d+\s*(?:cc|ml|mg|gm|tsf|tabs?|caps?))$/i.test(trimmed)
+  ) {
+    return {
+      profileId: 'english-ascii',
+      evidenceLabel: 'Preserved Unchanged',
+      ambiguous: false,
+      reason: 'Numeric value, ratio, date, or dosage unit preserved verbatim.',
+    };
+  }
+
+  // Never feed raw unparsed RTF control sequences into legacy Devanagari remapping
+  if (/\\(?:rtf\d*|fonttbl|ansicpg\d*|viewkind\d*|pard\b|par\b|f\d+\b|fs\d+\b)/.test(trimmed)) {
+    return {
+      profileId: 'preserve-raw',
+      evidenceLabel: 'Requires Review',
+      ambiguous: false,
+      reason: 'Contains raw RTF control words; preserved verbatim instead of legacy remapping.',
+    };
+  }
+
+  // Domain-agnostic Latin/English evidence: ALL-CAPS codes (e.g. ITEM-25, CODE-500, GIDDINESS WEAKNESS) or common English words
+  const words = trimmed.split(/[\s,()/:;?]+/).filter(Boolean);
   let englishHits = 0;
   let upperCodeHits = 0;
+  const UNIT_ABBREVS = new Set(['cc', 'ml', 'mg', 'gm', 'kg', 'mcg', 'cm', 'mm', 'iu', 'hr', 'hrs', 'min', 'sec', 'od', 'bd', 'tds', 'qid', 'sos', 'hs']);
+  let nonUnitLowerWords = 0;
   for (const w of words) {
     const clean = w.toLowerCase().replace(/[^a-z]/g, '');
     if (GENERAL_ENGLISH_WORDS.has(clean)) englishHits++;
-    if (/^[A-Z]{2,}(-[A-Z0-9]+)*$/.test(w)) upperCodeHits++;
+    if (/^[A-Z]{2,}(?:[-/][A-Z0-9]+)*$/.test(w)) upperCodeHits++;
+    if (/[a-z]{2,}/.test(w) && !UNIT_ABBREVS.has(clean)) nonUnitLowerWords++;
   }
   const hasStrongRemingtonSyntax = /\[k|xks|fnu|lqcg|isV|ckj|\besa\b|jkr|ks[a-z]|,d\b|\{k/.test(trimmed);
 
-  if ((englishHits >= 1 || (upperCodeHits >= 1 && !/[a-z]{3,}/.test(trimmed))) && !hasStrongRemingtonSyntax) {
+  if (
+    (englishHits >= 1 || (upperCodeHits >= 1 && nonUnitLowerWords === 0)) &&
+    !hasStrongRemingtonSyntax
+  ) {
     return {
       profileId: 'english-ascii',
       evidenceLabel: 'Probable Match',

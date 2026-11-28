@@ -151,6 +151,12 @@ All screenshots below are **real rendered captures** taken directly from the run
       <strong>Global Mapping Profiles &amp; Comparator</strong><br />
       <em>Versioned registry (<code>2026.11.1</code>) with side-by-side live comparison across DevLys 020, DevLys 010, Kruti Dev 010, Myanmar Zawgyi, and Preserve Raw.</em><br /><br />
       <img src="./docs/screenshots/profiles-view.png" alt="Global Mapping Profiles and Comparator" width="100%" />
+      <br /><br />
+      <hr />
+      <br />
+      <strong>Side-by-Side Diff, Find &amp; Replace, Export to PDF &amp; Global Shortcuts (Dark Mode)</strong><br />
+      <em>Decluttered workbench with consolidated <code>Utilities</code> menu, inline ligature repair, side-by-side legacy-vs-Unicode diff, one-click <code>Export to PDF</code> (jsPDF), and global shortcuts (<code>Ctrl+S</code>, <code>Ctrl+N</code>, <code>Ctrl+Shift+H</code>, <code>?</code>).</em><br /><br />
+      <img src="./docs/screenshots/workbench-diff-pdf-dark.png" alt="Converter Workbench Side-by-Side Diff, Find and Replace, and Export to PDF Dark Mode" width="100%" />
     </td>
   </tr>
 </table>

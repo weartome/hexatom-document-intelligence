@@ -359,9 +359,11 @@ export function autoDetectDocumentEncoding(
     };
   }
 
-  // 1. RTF Container with explicit \fonttbl declarations (highest authority)
-  if (looksLikeRtf(source)) {
-    const parsed = parseRtf(source);
+  // 1. RTF Container (standalone or embedded inside pasted TSV/CSV) with explicit \fonttbl declarations
+  const embeddedRtfIdx = !looksLikeRtf(source) ? source.indexOf('{\\rtf') : -1;
+  if (looksLikeRtf(source) || embeddedRtfIdx >= 0) {
+    const rtfSlice = embeddedRtfIdx >= 0 ? source.slice(embeddedRtfIdx) : source;
+    const parsed = parseRtf(rtfSlice);
     const rtfEncoding = `ansicpg${parsed.codepage}`;
     const signals: DetectionSignal[] = [];
 

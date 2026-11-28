@@ -2,22 +2,25 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   Binary,
+  Braces,
   Check,
   CheckCircle2,
   ChevronDown,
+  Columns2,
   Copy,
   Download,
   Eraser,
+  FileDown,
   FileText,
   FileUp,
   Info,
-  Keyboard,
   Languages,
   Replace,
   ScanText,
   Search,
   SlidersHorizontal,
   Stamp,
+  Wrench,
   X,
   XCircle,
 } from 'lucide-react';
@@ -37,8 +40,11 @@ import type { WorkbenchSample } from '../../fixtures/samples';
 import { useKeyboardShortcuts, type KeyboardShortcutBinding } from '../hooks/useKeyboardShortcuts';
 import { UI_COPY, type UiLang } from '../i18n';
 import { convertFileApi, convertTextApi, downloadExportApi } from '../services/api';
+import { downloadUnicodePdfReport } from '../utils/jspdfReport';
 import { EncodingAutoDetectBanner } from './EncodingAutoDetectBanner';
+import { InputSnapshotView } from './InputSnapshotView';
 import { SideBySideDiffViewer } from './SideBySideDiffViewer';
+import { WorkbenchDataInspectorPanel } from './WorkbenchDataInspectorPanel';
 import { WorkbenchDetectLanguagePanel } from './WorkbenchDetectLanguagePanel';
 import { WorkbenchEncodingDebuggerPanel } from './WorkbenchEncodingDebuggerPanel';
 import { WorkbenchFindReplacePanel } from './WorkbenchFindReplacePanel';
@@ -52,6 +58,8 @@ interface Props {
   result: ConversionResult | null;
   sourceText: string;
   filename: string;
+  shortcutsEnabled?: boolean;
+  onOpenShortcutsModal?: () => void;
   onSourceChange: (text: string, filename?: string) => void;
   onResultChange: (res: ConversionResult | null) => void;
   onReviewQueueUpdated: () => void;
@@ -89,6 +97,7 @@ export const ConverterWorkbench: React.FC<Props> = ({
   result,
   sourceText,
   filename,
+  shortcutsEnabled = true,
   onSourceChange,
   onResultChange,
   onReviewQueueUpdated,
@@ -114,6 +123,7 @@ export const ConverterWorkbench: React.FC<Props> = ({
 
   // UI states
   const [loading, setLoading] = useState(false);
+  const [exportingPdfReport, setExportingPdfReport] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -121,19 +131,18 @@ export const ConverterWorkbench: React.FC<Props> = ({
   const [selectedRun, setSelectedRun] = useState<TextRun | null>(null);
   const [inspectedCharIdx, setInspectedCharIdx] = useState<number>(0);
 
-  // Utility panels: Shortcuts, Detect Language, OCR, Find & Replace, Encoding Debugger, Scrubber, PDF
-  const [shortcutsEnabled, setShortcutsEnabled] = useState(true);
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [detectLangPanelOpen, setDetectLangPanelOpen] = useState(false);
-  const [ocrPanelOpen, setOcrPanelOpen] = useState(false);
-  const [findReplacePanelOpen, setFindReplacePanelOpen] = useState(false);
-  const [encodingDebuggerOpen, setEncodingDebuggerOpen] = useState(false);
-  const [scrubPanelOpen, setScrubPanelOpen] = useState(false);
-  const [pdfPanelOpen, setPdfPanelOpen] = useState(false);
+  // Utility panels: grouped cleanly behind one Tools menu to prevent UI clutter
+  type ActiveToolPanel = null | 'detect' | 'find-replace' | 'debugger' | 'data-inspector' | 'ocr' | 'scrub' | 'pdf';
+  const [activeTool, setActiveTool] = useState<ActiveToolPanel>(null);
+  const [showInputSnapshot, setShowInputSnapshot] = useState(false);
+  const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
+  const [samplesMenuOpen, setSamplesMenuOpen] = useState(false);
   const [autoCleanBeforeConvert, setAutoCleanBeforeConvert] = useState(false);
   const [scrubOptions, setScrubOptions] = useState<LegacyScrubOptions>({ ...DEFAULT_LEGACY_SCRUB_OPTIONS });
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const exportMenuRef = useRef<HTMLDivElement>(null);
+  const toolsMenuRef = useRef<HTMLDivElement>(null);
+  const samplesMenuRef = useRef<HTMLDivElement>(null);
 
   const detectedAnomalyCount = useMemo(() => {
     const activeTarget = result?.convertedText || sourceText;
@@ -147,15 +156,22 @@ export const ConverterWorkbench: React.FC<Props> = ({
   }, []);
 
   useEffect(() => {
-    if (!exportMenuOpen) return;
+    if (!exportMenuOpen && !toolsMenuOpen && !samplesMenuOpen) return;
     const onOutside = (e: MouseEvent) => {
-      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (exportMenuRef.current && !exportMenuRef.current.contains(target)) {
         setExportMenuOpen(false);
+      }
+      if (toolsMenuRef.current && !toolsMenuRef.current.contains(target)) {
+        setToolsMenuOpen(false);
+      }
+      if (samplesMenuRef.current && !samplesMenuRef.current.contains(target)) {
+        setSamplesMenuOpen(false);
       }
     };
     window.addEventListener('mousedown', onOutside);
     return () => window.removeEventListener('mousedown', onOutside);
-  }, [exportMenuOpen]);
+  }, [exportMenuOpen, toolsMenuOpen, samplesMenuOpen]);
 
   const handleConvert = async (
     overrideText?: string,
@@ -299,6 +315,23 @@ export const ConverterWorkbench: React.FC<Props> = ({
     }
   };
 
+  const handleExportJsPdfReport = () => {
+    if (!result) return;
+    setExportMenuOpen(false);
+    setExportingPdfReport(true);
+    setErrorMsg(null);
+    try {
+      const out = downloadUnicodePdfReport(result);
+      showToast(
+        `Exported PDF report (${out.pageCount} page${out.pageCount === 1 ? '' : 's'})`
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'PDF report export failed.');
+    } finally {
+      setExportingPdfReport(false);
+    }
+  };
+
   const shortcutBindings: KeyboardShortcutBinding[] = [
     {
       id: 'convert',
@@ -335,17 +368,6 @@ export const ConverterWorkbench: React.FC<Props> = ({
       },
     },
     {
-      id: 'export-menu',
-      label: 'Open Export Result Menu',
-      keysDisplay: 'Ctrl + S',
-      description: 'Open the Export Result menu (.docx, .txt, .csv, .xlsx, .html).',
-      allowInInput: true,
-      match: (e) => (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 's',
-      action: () => {
-        if (result) setExportMenuOpen((v) => !v);
-      },
-    },
-    {
       id: 'find-replace',
       label: 'Find & Replace Ligatures',
       keysDisplay: 'Ctrl + H',
@@ -353,49 +375,23 @@ export const ConverterWorkbench: React.FC<Props> = ({
       allowInInput: true,
       match: (e) => (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'h',
       action: () => {
-        setFindReplacePanelOpen((v) => !v);
-        setEncodingDebuggerOpen(false);
-        setDetectLangPanelOpen(false);
-        setOcrPanelOpen(false);
-        setScrubPanelOpen(false);
-        setPdfPanelOpen(false);
-        setShortcutsOpen(false);
+        setActiveTool((cur) => (cur === 'find-replace' ? null : 'find-replace'));
+        setToolsMenuOpen(false);
       },
-    },
-    {
-      id: 'help',
-      label: 'Toggle Shortcuts Manager',
-      keysDisplay: '?',
-      description: 'Show or hide the Keyboard Shortcut Manager panel.',
-      allowInInput: false,
-      match: (e) => e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey,
-      action: () => setShortcutsOpen((v) => !v),
     },
     {
       id: 'escape',
       label: 'Close Open Panels',
       keysDisplay: 'Esc',
-      description: 'Dismiss open shortcut, find/replace, debugger, scrubber, PDF, or export menus.',
+      description: 'Dismiss open tool drawer or dropdown menus.',
       allowInInput: true,
       match: (e) =>
-        e.key === 'Escape' &&
-        (shortcutsOpen ||
-          exportMenuOpen ||
-          detectLangPanelOpen ||
-          ocrPanelOpen ||
-          findReplacePanelOpen ||
-          encodingDebuggerOpen ||
-          scrubPanelOpen ||
-          pdfPanelOpen),
+        e.key === 'Escape' && (activeTool !== null || exportMenuOpen || toolsMenuOpen || samplesMenuOpen),
       action: () => {
-        setShortcutsOpen(false);
+        setActiveTool(null);
         setExportMenuOpen(false);
-        setDetectLangPanelOpen(false);
-        setOcrPanelOpen(false);
-        setFindReplacePanelOpen(false);
-        setEncodingDebuggerOpen(false);
-        setScrubPanelOpen(false);
-        setPdfPanelOpen(false);
+        setToolsMenuOpen(false);
+        setSamplesMenuOpen(false);
       },
     },
   ];
@@ -428,202 +424,211 @@ export const ConverterWorkbench: React.FC<Props> = ({
 
   return (
     <div className="space-y-5">
-      {/* Quick sample bar for immediate zero-friction evaluation */}
+      {/* Clean, uncluttered top action strip: 1 quick sample + Samples menu on left, grouped Tools menu on right */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-md bg-white dark:bg-[#191C1A] border border-[#E0E3DC] dark:border-[#2D322E]">
-        <div className="flex flex-wrap items-center gap-2 text-xs text-[#525A54] dark:text-[#9CA59E]">
-          <span className="font-semibold text-[#181B18] dark:text-[#ECEEEB] mr-1">Quick fixtures:</span>
-          {samples.map((s) => (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          {samples.length > 0 && (
             <button
-              key={s.id}
               type="button"
-              onClick={() => handleLoadSample(s)}
+              onClick={() => handleLoadSample(samples[0])}
               className="h-8 px-3 text-xs font-medium rounded-sm border border-[#E0E3DC] dark:border-[#2D322E] bg-[#F8F8F6] dark:bg-[#121413] text-[#181B18] dark:text-[#ECEEEB] hover:border-[#1B5E3F] dark:hover:border-[#3A9668] hover:text-[#1B5E3F] dark:hover:text-[#48B07E] transition-colors whitespace-nowrap"
             >
-              {s.category === 'clinical-rtf'
-                ? 'Load Medical RTF Sample'
-                : s.category === 'international-myanmar'
-                ? 'Myanmar Zawgyi Sample'
-                : s.category === 'mixed-csv'
-                ? 'Mixed-Encoding CSV'
-                : 'Unsupported Font RTF'}
+              Load Medical RTF Sample
             </button>
-          ))}
+          )}
+          {samples.length > 1 && (
+            <div ref={samplesMenuRef} className="relative">
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={samplesMenuOpen}
+                onClick={() => {
+                  setSamplesMenuOpen((v) => !v);
+                  setToolsMenuOpen(false);
+                }}
+                className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium rounded-sm border border-[#E0E3DC] dark:border-[#2D322E] bg-white dark:bg-[#191C1A] text-[#525A54] dark:text-[#9CA59E] hover:border-[#1B5E3F] hover:text-[#181B18] dark:hover:text-[#ECEEEB] transition-colors whitespace-nowrap"
+              >
+                <span>More Samples</span>
+                <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+              {samplesMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute left-0 mt-1.5 w-64 rounded-md bg-white dark:bg-[#191C1A] border border-[#E0E3DC] dark:border-[#2D322E] shadow-lg py-1 z-30"
+                >
+                  {samples.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setSamplesMenuOpen(false);
+                        void handleLoadSample(s);
+                      }}
+                      className="w-full text-left px-3 py-2 hover:bg-[#F1F2EE] dark:hover:bg-[#222623] transition-colors"
+                    >
+                      <div className="text-xs font-medium text-[#181B18] dark:text-[#ECEEEB]">{s.title}</div>
+                      <div className="text-[11px] text-[#525A54] dark:text-[#9CA59E] truncate">{s.subtitle}</div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
+
         <div className="flex flex-wrap items-center gap-2 ml-auto">
           {toastMsg && (
             <span role="status" className="text-xs font-medium text-[#1B6B46] dark:text-[#48B07E]">
               {toastMsg}
             </span>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              setDetectLangPanelOpen((v) => !v);
-              setOcrPanelOpen(false);
-              setFindReplacePanelOpen(false);
-              setEncodingDebuggerOpen(false);
-              setScrubPanelOpen(false);
-              setPdfPanelOpen(false);
-              setShortcutsOpen(false);
-            }}
-            aria-expanded={detectLangPanelOpen}
-            data-testid="workbench-detect-lang-toggle"
-            className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium rounded-sm border transition-colors whitespace-nowrap ${
-              detectLangPanelOpen
-                ? 'border-[#1B5E3F] dark:border-[#3A9668] bg-[#1B5E3F] dark:bg-[#3A9668] text-white'
-                : 'border-[#E0E3DC] dark:border-[#2D322E] bg-[#F8F8F6] dark:bg-[#121413] text-[#525A54] dark:text-[#9CA59E] hover:border-[#1B5E3F] hover:text-[#181B18] dark:hover:text-[#ECEEEB]'
-            }`}
-          >
-            <Languages className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Detect Language</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setFindReplacePanelOpen((v) => !v);
-              setDetectLangPanelOpen(false);
-              setOcrPanelOpen(false);
-              setEncodingDebuggerOpen(false);
-              setScrubPanelOpen(false);
-              setPdfPanelOpen(false);
-              setShortcutsOpen(false);
-            }}
-            aria-expanded={findReplacePanelOpen}
-            data-testid="workbench-find-replace-toggle"
-            className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium rounded-sm border transition-colors whitespace-nowrap ${
-              findReplacePanelOpen
-                ? 'border-[#1B5E3F] dark:border-[#3A9668] bg-[#1B5E3F] dark:bg-[#3A9668] text-white'
-                : 'border-[#E0E3DC] dark:border-[#2D322E] bg-[#F8F8F6] dark:bg-[#121413] text-[#525A54] dark:text-[#9CA59E] hover:border-[#1B5E3F] hover:text-[#181B18] dark:hover:text-[#ECEEEB]'
-            }`}
-          >
-            <Replace className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Find &amp; Replace</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setEncodingDebuggerOpen((v) => !v);
-              setDetectLangPanelOpen(false);
-              setOcrPanelOpen(false);
-              setFindReplacePanelOpen(false);
-              setScrubPanelOpen(false);
-              setPdfPanelOpen(false);
-              setShortcutsOpen(false);
-            }}
-            aria-expanded={encodingDebuggerOpen}
-            data-testid="workbench-encoding-debugger-toggle"
-            className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium rounded-sm border transition-colors whitespace-nowrap ${
-              encodingDebuggerOpen
-                ? 'border-[#1B5E3F] dark:border-[#3A9668] bg-[#1B5E3F] dark:bg-[#3A9668] text-white'
-                : 'border-[#E0E3DC] dark:border-[#2D322E] bg-[#F8F8F6] dark:bg-[#121413] text-[#525A54] dark:text-[#9CA59E] hover:border-[#1B5E3F] hover:text-[#181B18] dark:hover:text-[#ECEEEB]'
-            }`}
-          >
-            <Binary className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Encoding Debugger</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setOcrPanelOpen((v) => !v);
-              setDetectLangPanelOpen(false);
-              setFindReplacePanelOpen(false);
-              setEncodingDebuggerOpen(false);
-              setScrubPanelOpen(false);
-              setPdfPanelOpen(false);
-              setShortcutsOpen(false);
-            }}
-            aria-expanded={ocrPanelOpen}
-            data-testid="workbench-ocr-toggle"
-            className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium rounded-sm border transition-colors whitespace-nowrap ${
-              ocrPanelOpen
-                ? 'border-[#1B5E3F] dark:border-[#3A9668] bg-[#1B5E3F] dark:bg-[#3A9668] text-white'
-                : 'border-[#E0E3DC] dark:border-[#2D322E] bg-[#F8F8F6] dark:bg-[#121413] text-[#525A54] dark:text-[#9CA59E] hover:border-[#1B5E3F] hover:text-[#181B18] dark:hover:text-[#ECEEEB]'
-            }`}
-          >
-            <ScanText className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Image OCR</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setScrubPanelOpen((v) => !v);
-              setDetectLangPanelOpen(false);
-              setOcrPanelOpen(false);
-              setFindReplacePanelOpen(false);
-              setEncodingDebuggerOpen(false);
-              setPdfPanelOpen(false);
-              setShortcutsOpen(false);
-            }}
-            aria-expanded={scrubPanelOpen}
-            data-testid="workbench-scrub-toggle"
-            className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium rounded-sm border transition-colors whitespace-nowrap ${
-              scrubPanelOpen
-                ? 'border-[#1B5E3F] dark:border-[#3A9668] bg-[#1B5E3F] dark:bg-[#3A9668] text-white'
-                : 'border-[#E0E3DC] dark:border-[#2D322E] bg-[#F8F8F6] dark:bg-[#121413] text-[#525A54] dark:text-[#9CA59E] hover:border-[#1B5E3F] hover:text-[#181B18] dark:hover:text-[#ECEEEB]'
-            }`}
-          >
-            <Eraser className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Scrub &amp; Clean</span>
-            {detectedAnomalyCount > 0 && (
-              <span
-                className={`px-1.5 py-0.5 text-[10px] font-mono rounded-xs tabular-nums ${
-                  scrubPanelOpen
-                    ? 'bg-white/20 text-white'
-                    : 'bg-[#945B00]/15 text-[#945B00] dark:text-[#E0A038]'
-                }`}
-              >
-                {detectedAnomalyCount}
+
+          {activeTool && (
+            <button
+              type="button"
+              onClick={() => setActiveTool(null)}
+              className="inline-flex items-center gap-1 h-8 px-2.5 text-xs font-medium rounded-sm border border-[#1B5E3F]/40 dark:border-[#3A9668]/40 bg-[#1B5E3F]/8 dark:bg-[#3A9668]/15 text-[#1B5E3F] dark:text-[#48B07E] whitespace-nowrap"
+            >
+              <span>
+                {activeTool === 'detect'
+                  ? 'Detect Language'
+                  : activeTool === 'find-replace'
+                  ? 'Find & Replace'
+                  : activeTool === 'debugger'
+                  ? 'Encoding Debugger'
+                  : activeTool === 'data-inspector'
+                  ? 'Data Inspector'
+                  : activeTool === 'ocr'
+                  ? 'Image OCR'
+                  : activeTool === 'scrub'
+                  ? 'Scrub & Clean'
+                  : 'Watermark PDF'}
               </span>
+              <X className="w-3 h-3" aria-hidden="true" />
+            </button>
+          )}
+
+          {/* Single clean Utilities dropdown instead of 6 competing buttons */}
+          <div ref={toolsMenuRef} className="relative">
+            <button
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={toolsMenuOpen}
+              data-testid="workbench-tools-menu-btn"
+              onClick={() => {
+                setToolsMenuOpen((v) => !v);
+                setSamplesMenuOpen(false);
+              }}
+              className={`inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium rounded-sm border transition-colors whitespace-nowrap ${
+                toolsMenuOpen || activeTool
+                  ? 'border-[#1B5E3F] dark:border-[#3A9668] bg-[#1B5E3F] dark:bg-[#3A9668] text-white'
+                  : 'border-[#E0E3DC] dark:border-[#2D322E] bg-[#F8F8F6] dark:bg-[#121413] text-[#181B18] dark:text-[#ECEEEB] hover:border-[#1B5E3F]'
+              }`}
+            >
+              <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Utilities</span>
+              {detectedAnomalyCount > 0 && !activeTool && (
+                <span className="px-1 py-0.5 text-[10px] font-mono rounded-xs bg-[#945B00]/15 text-[#945B00] dark:text-[#E0A038] tabular-nums">
+                  {detectedAnomalyCount}
+                </span>
+              )}
+              <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+
+            {toolsMenuOpen && (
+              <div
+                role="menu"
+                data-testid="workbench-tools-menu"
+                className="absolute right-0 mt-1.5 w-72 rounded-md bg-white dark:bg-[#191C1A] border border-[#E0E3DC] dark:border-[#2D322E] shadow-lg py-1.5 z-30"
+              >
+                {(
+                  [
+                    {
+                      id: 'detect' as const,
+                      testId: 'workbench-detect-lang-toggle',
+                      icon: Languages,
+                      title: 'Detect Language & Font',
+                      desc: 'Suggest DevLys, Kruti Dev, or Zawgyi mapping',
+                    },
+                    {
+                      id: 'find-replace' as const,
+                      testId: 'workbench-find-replace-toggle',
+                      icon: Replace,
+                      title: 'Find & Replace Ligatures',
+                      desc: 'Fix broken matras and legacy glyph errors (Ctrl+H)',
+                    },
+                    {
+                      id: 'debugger' as const,
+                      testId: 'workbench-encoding-debugger-toggle',
+                      icon: Binary,
+                      title: 'Encoding Debugger (Hex)',
+                      desc: 'Inspect raw byte-stream alongside decoded text',
+                    },
+                    {
+                      id: 'data-inspector' as const,
+                      testId: 'workbench-data-inspector-toggle',
+                      icon: Braces,
+                      title: 'Data Inspector (Temp JSON)',
+                      desc: 'Inspect raw RTF & intermediate state as formatted JSON',
+                    },
+                    {
+                      id: 'ocr' as const,
+                      testId: 'workbench-ocr-toggle',
+                      icon: ScanText,
+                      title: 'Image OCR Extraction',
+                      desc: 'Extract legacy text from scanned document images',
+                    },
+                    {
+                      id: 'scrub' as const,
+                      testId: 'workbench-scrub-toggle',
+                      icon: Eraser,
+                      title: `Scrub & Clean${detectedAnomalyCount > 0 ? ` (${detectedAnomalyCount})` : ''}`,
+                      desc: 'Remove hidden zero-width chars, metadata, watermarks',
+                    },
+                    {
+                      id: 'pdf' as const,
+                      testId: 'workbench-pdf-toggle',
+                      icon: Stamp,
+                      title: 'Watermark PDF Studio',
+                      desc: 'Export raw or converted PDF with custom watermarks',
+                    },
+                  ]
+                ).map((tool) => {
+                  const Icon = tool.icon;
+                  const isOpen = activeTool === tool.id;
+                  return (
+                    <button
+                      key={tool.id}
+                      type="button"
+                      role="menuitem"
+                      data-testid={tool.testId}
+                      onClick={() => {
+                        setActiveTool((cur) => (cur === tool.id ? null : tool.id));
+                        setToolsMenuOpen(false);
+                      }}
+                      className={`w-full text-left px-3 py-2 flex items-start gap-2.5 transition-colors ${
+                        isOpen
+                          ? 'bg-[#1B5E3F]/10 dark:bg-[#3A9668]/15'
+                          : 'hover:bg-[#F1F2EE] dark:hover:bg-[#222623]'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5 mt-0.5 text-[#1B5E3F] dark:text-[#48B07E] shrink-0" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-[#181B18] dark:text-[#ECEEEB]">{tool.title}</div>
+                        <div className="text-[11px] text-[#525A54] dark:text-[#9CA59E]">{tool.desc}</div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             )}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setPdfPanelOpen((v) => !v);
-              setDetectLangPanelOpen(false);
-              setOcrPanelOpen(false);
-              setFindReplacePanelOpen(false);
-              setEncodingDebuggerOpen(false);
-              setScrubPanelOpen(false);
-              setShortcutsOpen(false);
-            }}
-            aria-expanded={pdfPanelOpen}
-            data-testid="workbench-pdf-toggle"
-            className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium rounded-sm border transition-colors whitespace-nowrap ${
-              pdfPanelOpen
-                ? 'border-[#1B5E3F] dark:border-[#3A9668] bg-[#1B5E3F] dark:bg-[#3A9668] text-white'
-                : 'border-[#E0E3DC] dark:border-[#2D322E] bg-[#F8F8F6] dark:bg-[#121413] text-[#525A54] dark:text-[#9CA59E] hover:border-[#1B5E3F] hover:text-[#181B18] dark:hover:text-[#ECEEEB]'
-            }`}
-          >
-            <Stamp className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Export PDF</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setShortcutsOpen((v) => !v);
-              setDetectLangPanelOpen(false);
-              setOcrPanelOpen(false);
-              setFindReplacePanelOpen(false);
-              setEncodingDebuggerOpen(false);
-              setScrubPanelOpen(false);
-              setPdfPanelOpen(false);
-            }}
-            aria-expanded={shortcutsOpen}
-            data-testid="shortcuts-manager-toggle"
-            className="inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium rounded-sm border border-[#E0E3DC] dark:border-[#2D322E] bg-[#F8F8F6] dark:bg-[#121413] text-[#525A54] dark:text-[#9CA59E] hover:border-[#1B5E3F] hover:text-[#181B18] dark:hover:text-[#ECEEEB] transition-colors whitespace-nowrap"
-          >
-            <Keyboard className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Shortcuts</span>
-            <kbd className="hidden sm:inline px-1 py-0.5 text-[10px] font-mono rounded-xs bg-white dark:bg-[#191C1A] border border-[#E0E3DC] dark:border-[#2D322E]">
-              ?
-            </kbd>
-          </button>
+          </div>
         </div>
       </div>
 
       {/* Find & Replace Panel (Legacy Mapping Errors & Missing Ligatures) */}
-      {findReplacePanelOpen && (
+      {activeTool === 'find-replace' && (
         <WorkbenchFindReplacePanel
           sourceText={sourceText}
           convertedText={result?.convertedText ?? null}
@@ -648,12 +653,12 @@ export const ConverterWorkbench: React.FC<Props> = ({
             onSourceChange(sampleText, sampleName);
             showToast(`Loaded ${sampleName}`);
           }}
-          onClose={() => setFindReplacePanelOpen(false)}
+          onClose={() => setActiveTool(null)}
         />
       )}
 
       {/* Encoding Debugger Panel (Raw Byte-Stream Hex View + Decoded Text) */}
-      {encodingDebuggerOpen && (
+      {activeTool === 'debugger' && (
         <WorkbenchEncodingDebuggerPanel
           rawFileBytes={rawFileBytes}
           rawFileName={rawFileLabel ?? selectedFile?.name ?? filename}
@@ -668,12 +673,30 @@ export const ConverterWorkbench: React.FC<Props> = ({
             setSourceEncoding(enc);
             showToast(`Workbench source encoding set to ${enc}`);
           }}
-          onClose={() => setEncodingDebuggerOpen(false)}
+          onClose={() => setActiveTool(null)}
+        />
+      )}
+
+      {/* Temporary Data Inspector Panel (Raw Input & Intermediate Processing State JSON) */}
+      {activeTool === 'data-inspector' && (
+        <WorkbenchDataInspectorPanel
+          sourceText={sourceText}
+          filename={selectedFile ? selectedFile.name : filename}
+          settings={{
+            sourceEncoding,
+            legacyFont,
+            mode,
+            normalizeUnicode,
+            preserveLineBreaks,
+            preserveSymbolRuns,
+          }}
+          result={result}
+          onClose={() => setActiveTool(null)}
         />
       )}
 
       {/* Heuristic Language & Encoding Detection Utility Panel */}
-      {detectLangPanelOpen && (
+      {activeTool === 'detect' && (
         <WorkbenchDetectLanguagePanel
           sourceText={sourceText}
           sourceEncoding={sourceEncoding}
@@ -694,12 +717,12 @@ export const ConverterWorkbench: React.FC<Props> = ({
             if (encoding) setSourceEncoding(encoding);
             void handleConvert(undefined, undefined, undefined, profile, encoding);
           }}
-          onClose={() => setDetectLangPanelOpen(false)}
+          onClose={() => setActiveTool(null)}
         />
       )}
 
       {/* Legacy Document Image OCR & Auto-Conversion Panel */}
-      {ocrPanelOpen && (
+      {activeTool === 'ocr' && (
         <WorkbenchOcrPanel
           legacyFont={legacyFont}
           mode={mode}
@@ -707,7 +730,7 @@ export const ConverterWorkbench: React.FC<Props> = ({
             onSourceChange(extracted, outFilename);
             setSelectedFile(null);
             setInputTab('paste');
-            setOcrPanelOpen(false);
+            setActiveTool(null);
             showToast(`Loaded OCR text from ${outFilename}`);
           }}
           onConverted={(extracted, outFilename, conversionResult, ocrSummary) => {
@@ -719,12 +742,12 @@ export const ConverterWorkbench: React.FC<Props> = ({
             onReviewQueueUpdated();
             showToast(ocrSummary);
           }}
-          onClose={() => setOcrPanelOpen(false)}
+          onClose={() => setActiveTool(null)}
         />
       )}
 
       {/* Document Scrubber & Cleaner Panel (Pre / Post Conversion) */}
-      {scrubPanelOpen && (
+      {activeTool === 'scrub' && (
         <WorkbenchScrubPanel
           sourceText={sourceText}
           convertedText={result?.convertedText ?? null}
@@ -750,74 +773,19 @@ export const ConverterWorkbench: React.FC<Props> = ({
               );
             }
           }}
-          onClose={() => setScrubPanelOpen(false)}
+          onClose={() => setActiveTool(null)}
         />
       )}
 
       {/* PDF Export & Custom Watermark Panel (Raw Input or Converted Result) */}
-      {pdfPanelOpen && (
+      {activeTool === 'pdf' && (
         <WorkbenchPdfExportPanel
           sourceText={sourceText}
           filename={selectedFile ? selectedFile.name : filename}
           result={result}
-          onClose={() => setPdfPanelOpen(false)}
+          onClose={() => setActiveTool(null)}
           onExported={(msg) => showToast(msg)}
         />
-      )}
-
-      {/* Keyboard Shortcut Manager Panel */}
-      {shortcutsOpen && (
-        <section
-          aria-label="Keyboard Shortcut Manager"
-          data-testid="shortcuts-manager-panel"
-          className="p-4 rounded-md bg-white dark:bg-[#191C1A] border border-[#1B5E3F]/40 dark:border-[#3A9668]/40 space-y-3"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#E0E3DC] dark:border-[#2D322E]">
-            <div className="flex items-center gap-2">
-              <Keyboard className="w-4 h-4 text-[#1B5E3F] dark:text-[#48B07E]" aria-hidden="true" />
-              <h2 className="text-xs font-semibold text-[#181B18] dark:text-[#ECEEEB]">
-                Keyboard Shortcut Manager
-              </h2>
-            </div>
-            <div className="flex items-center gap-3">
-              <label className="inline-flex items-center gap-1.5 text-xs cursor-pointer text-[#525A54] dark:text-[#9CA59E]">
-                <input
-                  type="checkbox"
-                  checked={shortcutsEnabled}
-                  onChange={(e) => setShortcutsEnabled(e.target.checked)}
-                  className="accent-[#1B5E3F]"
-                />
-                <span>{shortcutsEnabled ? 'Shortcuts Active' : 'Shortcuts Paused'}</span>
-              </label>
-              <button
-                type="button"
-                onClick={() => setShortcutsOpen(false)}
-                aria-label="Close shortcuts panel"
-                className="p-1 text-[#525A54] hover:text-[#181B18] dark:hover:text-[#ECEEEB]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {shortcutBindings
-              .filter((b) => b.id !== 'escape')
-              .map((b) => (
-                <div
-                  key={b.id}
-                  className="flex items-start justify-between gap-2 p-2.5 rounded-sm bg-[#F8F8F6] dark:bg-[#121413] border border-[#E0E3DC] dark:border-[#2D322E]"
-                >
-                  <div className="space-y-0.5 min-w-0">
-                    <div className="text-xs font-medium text-[#181B18] dark:text-[#ECEEEB]">{b.label}</div>
-                    <div className="text-[11px] text-[#525A54] dark:text-[#9CA59E]">{b.description}</div>
-                  </div>
-                  <kbd className="shrink-0 px-2 py-1 text-[10.5px] font-mono rounded-xs bg-white dark:bg-[#191C1A] border border-[#E0E3DC] dark:border-[#2D322E] text-[#181B18] dark:text-[#ECEEEB]">
-                    {b.keysDisplay}
-                  </kbd>
-                </div>
-              ))}
-          </div>
-        </section>
       )}
 
       {errorMsg && (
@@ -896,7 +864,15 @@ export const ConverterWorkbench: React.FC<Props> = ({
               />
               <div className="flex items-center justify-between text-xs text-[#525A54] dark:text-[#9CA59E] tabular-nums pt-0.5">
                 <span>{sourceText.length.toLocaleString()} chars</span>
-                <span>{sourceText.trimStart().startsWith('{\\rtf') ? 'RTF header detected' : 'Plain text / paste'}</span>
+                <span>
+                  {sourceText.trimStart().startsWith('{\\rtf')
+                    ? 'RTF document detected'
+                    : sourceText.includes('\t') && /\{\\rtf/i.test(sourceText)
+                    ? 'TSV with embedded RTF detected'
+                    : /\{\\rtf/i.test(sourceText)
+                    ? 'Embedded RTF detected'
+                    : 'Plain text / paste'}
+                </span>
               </div>
             </div>
           )}
@@ -1122,11 +1098,38 @@ export const ConverterWorkbench: React.FC<Props> = ({
               <div className="flex flex-wrap items-center gap-1.5 text-xs">
                 <button
                   type="button"
+                  aria-pressed={showInputSnapshot}
+                  onClick={() => setShowInputSnapshot((v) => !v)}
+                  data-testid="toggle-input-snapshot-btn"
+                  className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-sm border font-medium transition-colors whitespace-nowrap ${
+                    showInputSnapshot
+                      ? 'border-[#1B5E3F] dark:border-[#3A9668] bg-[#1B5E3F]/10 dark:bg-[#3A9668]/20 text-[#1B5E3F] dark:text-[#48B07E]'
+                      : 'border-[#E0E3DC] dark:border-[#2D322E] bg-[#F8F8F6] dark:bg-[#121413] text-[#181B18] dark:text-[#ECEEEB] hover:border-[#1B5E3F] dark:hover:border-[#3A9668]'
+                  }`}
+                >
+                  <Columns2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{showInputSnapshot ? 'Hide Input Snapshot' : 'Show Input Snapshot'}</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => handleCopy(result.convertedText)}
-                  className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-sm border border-[#E0E3DC] dark:border-[#2D322E] bg-[#F8F8F6] dark:bg-[#121413] hover:border-[#1B5E3F] dark:hover:border-[#3A9668] font-medium transition-colors"
+                  className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-sm border border-[#E0E3DC] dark:border-[#2D322E] bg-[#F8F8F6] dark:bg-[#121413] hover:border-[#1B5E3F] dark:hover:border-[#3A9668] font-medium transition-colors whitespace-nowrap"
                 >
                   {copied ? <Check className="w-3.5 h-3.5 text-[#1B6B46] dark:text-[#48B07E]" /> : <Copy className="w-3.5 h-3.5" />}
                   {copied ? t.copiedAction : t.copyAction}
+                </button>
+
+                {/* Direct 1-Click jsPDF Report Export Button */}
+                <button
+                  type="button"
+                  disabled={exportingPdfReport}
+                  onClick={handleExportJsPdfReport}
+                  data-testid="workbench-export-pdf-report"
+                  className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-sm border border-[#1B5E3F] dark:border-[#3A9668] bg-white dark:bg-[#191C1A] text-[#1B5E3F] dark:text-[#48B07E] hover:bg-[#1B5E3F]/8 dark:hover:bg-[#3A9668]/15 font-medium transition-colors whitespace-nowrap disabled:opacity-50"
+                >
+                  <FileDown className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{exportingPdfReport ? 'Building PDF...' : 'Export to PDF'}</span>
                 </button>
 
                 {/* Primary Global Export Result Dropdown (.docx, .txt, .csv & full formats) */}
@@ -1140,7 +1143,7 @@ export const ConverterWorkbench: React.FC<Props> = ({
                     className="inline-flex items-center gap-1.5 h-8 px-3 rounded-sm bg-[#1B5E3F] hover:bg-[#144830] dark:bg-[#3A9668] dark:hover:bg-[#4BAE7C] text-white font-medium transition-colors whitespace-nowrap"
                   >
                     <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Export Result</span>
+                    <span>Export</span>
                     <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
 
@@ -1148,11 +1151,29 @@ export const ConverterWorkbench: React.FC<Props> = ({
                     <div
                       role="menu"
                       data-testid="global-export-result-menu"
-                      className="absolute right-0 mt-1.5 w-60 rounded-md bg-white dark:bg-[#191C1A] border border-[#E0E3DC] dark:border-[#2D322E] shadow-lg py-1.5 z-30"
+                      className="absolute right-0 mt-1.5 w-64 rounded-md bg-white dark:bg-[#191C1A] border border-[#E0E3DC] dark:border-[#2D322E] shadow-lg py-1.5 z-30"
                     >
                       <div className="px-3 py-1 text-[10.5px] font-semibold uppercase tracking-wide text-[#525A54] dark:text-[#9CA59E]">
                         Primary Downloads
                       </div>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={handleExportJsPdfReport}
+                        className="w-full text-left px-3 py-2 hover:bg-[#F1F2EE] dark:hover:bg-[#222623] transition-colors flex items-center justify-between gap-2"
+                      >
+                        <div>
+                          <div className="text-xs font-medium text-[#181B18] dark:text-[#ECEEEB]">
+                            Unicode PDF Report (.pdf)
+                          </div>
+                          <div className="text-[11px] text-[#525A54] dark:text-[#9CA59E]">
+                            Formatted report via jsPDF (instant)
+                          </div>
+                        </div>
+                        <span className="font-mono text-[10.5px] uppercase text-[#1B5E3F] dark:text-[#48B07E]">
+                          .PDF
+                        </span>
+                      </button>
                       {(
                         [
                           ['docx', 'Word Document (.docx)', 'UTF-8 / Devanagari OpenXML'],
@@ -1181,18 +1202,16 @@ export const ConverterWorkbench: React.FC<Props> = ({
                         role="menuitem"
                         onClick={() => {
                           setExportMenuOpen(false);
-                          setPdfPanelOpen(true);
-                          setScrubPanelOpen(false);
-                          setShortcutsOpen(false);
+                          setActiveTool('pdf');
                         }}
                         className="w-full text-left px-3 py-2 hover:bg-[#F1F2EE] dark:hover:bg-[#222623] transition-colors flex items-center justify-between gap-2"
                       >
                         <div>
                           <div className="text-xs font-medium text-[#181B18] dark:text-[#ECEEEB]">
-                            PDF Document (.pdf)
+                            Watermarked PDF Studio...
                           </div>
                           <div className="text-[11px] text-[#525A54] dark:text-[#9CA59E]">
-                            Converted or raw + custom watermark
+                            Raw or converted + custom watermarks
                           </div>
                         </div>
                         <span className="font-mono text-[10.5px] uppercase text-[#1B5E3F] dark:text-[#48B07E]">
@@ -1250,9 +1269,12 @@ export const ConverterWorkbench: React.FC<Props> = ({
                 type="button"
                 role="tab"
                 aria-selected={outputTab === key}
-                onClick={() => setOutputTab(key)}
+                onClick={() => {
+                  setOutputTab(key);
+                  setShowInputSnapshot(false);
+                }}
                 className={`h-8 px-3 text-xs font-medium rounded-sm transition-colors whitespace-nowrap shrink-0 ${
-                  outputTab === key
+                  !showInputSnapshot && outputTab === key
                     ? 'bg-[#1B5E3F] dark:bg-[#3A9668] text-white'
                     : 'text-[#525A54] dark:text-[#9CA59E] bg-[#F1F2EE]/70 dark:bg-[#222623]/70 hover:text-[#181B18] dark:hover:text-[#ECEEEB] hover:bg-[#F1F2EE] dark:hover:bg-[#222623]'
                 }`}
@@ -1292,19 +1314,31 @@ export const ConverterWorkbench: React.FC<Props> = ({
                 </span>
               </div>
 
-              {outputTab === 'clean' && (
-                <div className="space-y-3 flex-1 flex flex-col">
-                  <div
-                    data-testid="clean-unicode-output"
-                    className="flex-1 min-h-[320px] max-h-[480px] p-4 rounded-sm border border-[#E0E3DC] dark:border-[#2D322E] bg-[#F8F8F6] dark:bg-[#121413] font-devanagari text-[15.5px] leading-8 whitespace-pre-wrap break-words overflow-y-auto"
-                  >
-                    {result.convertedText || '(Empty output)'}
-                  </div>
-                  <p className="text-xs text-[#525A54] dark:text-[#9CA59E]">
-                    {result.metadata.sourceOriginNote}
-                  </p>
-                </div>
-              )}
+              {showInputSnapshot ? (
+                <InputSnapshotView
+                  rawInput={result.rawInput}
+                  convertedText={result.convertedText}
+                  detectedFormat={result.metadata.detectedFormat}
+                  detectedEncoding={result.metadata.detectedEncoding}
+                  warningsCount={result.warnings.length}
+                  onOpenDataInspector={() => setActiveTool('data-inspector')}
+                  onClose={() => setShowInputSnapshot(false)}
+                />
+              ) : (
+                <>
+                  {outputTab === 'clean' && (
+                    <div className="space-y-3 flex-1 flex flex-col">
+                      <div
+                        data-testid="clean-unicode-output"
+                        className="flex-1 min-h-[320px] max-h-[480px] p-4 rounded-sm border border-[#E0E3DC] dark:border-[#2D322E] bg-[#F8F8F6] dark:bg-[#121413] font-devanagari text-[15.5px] leading-8 whitespace-pre-wrap break-words overflow-y-auto"
+                      >
+                        {result.convertedText || '(Empty output)'}
+                      </div>
+                      <p className="text-xs text-[#525A54] dark:text-[#9CA59E]">
+                        {result.metadata.sourceOriginNote}
+                      </p>
+                    </div>
+                  )}
 
               {outputTab === 'diff' && (
                 <SideBySideDiffViewer
@@ -1534,6 +1568,8 @@ export const ConverterWorkbench: React.FC<Props> = ({
                   )}
                 </div>
               )}
+                </>
+              )}
             </div>
           )}
         </section>
@@ -1645,8 +1681,8 @@ export const ConverterWorkbench: React.FC<Props> = ({
                 </h3>
                 <div className="p-3 rounded-sm border border-[#E0E3DC] dark:border-[#2D322E] bg-[#F8F8F6] dark:bg-[#121413] space-y-2">
                   <ul className="space-y-1.5 text-xs">
-                    {result.fontTable.map((f) => (
-                      <li key={f.id} className="flex items-center justify-between gap-2 pb-1.5 last:pb-0 border-b last:border-b-0 border-[#E0E3DC]/70 dark:border-[#2D322E]/70">
+                    {result.fontTable.map((f, fIdx) => (
+                      <li key={`${f.id}-${f.name}-${fIdx}`} className="flex items-center justify-between gap-2 pb-1.5 last:pb-0 border-b last:border-b-0 border-[#E0E3DC]/70 dark:border-[#2D322E]/70">
                         <span className="font-mono truncate text-[#181B18] dark:text-[#ECEEEB]">
                           \f{f.id} {f.name}
                         </span>

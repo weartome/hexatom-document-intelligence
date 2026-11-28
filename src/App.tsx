@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Menu, Moon, Sun, X } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Keyboard, Menu, Moon, Sun, X } from 'lucide-react';
 import type { ConversionResult, ReviewItem } from '../converter/types';
 import type { WorkbenchSample } from '../fixtures/samples';
 import { ApiCliDocsView } from './components/ApiCliDocsView';
@@ -7,11 +7,20 @@ import { BatchWorkspace } from './components/BatchWorkspace';
 import { ConverterWorkbench } from './components/ConverterWorkbench';
 import { DocumentStudioView } from './components/DocumentStudioView';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { GlobalShortcutsModal, type GlobalShortcutItem } from './components/GlobalShortcutsModal';
 import { HistoryView } from './components/HistoryView';
 import { MappingProfilesView } from './components/MappingProfilesView';
 import { ReviewQueueView } from './components/ReviewQueueView';
+import { useKeyboardShortcuts, type KeyboardShortcutBinding } from './hooks/useKeyboardShortcuts';
 import { UI_COPY, type UiLang } from './i18n';
-import { fetchHistory, fetchReviewQueue, fetchSamples, type HistorySummary } from './services/api';
+import {
+  downloadExportApi,
+  fetchHistory,
+  fetchReviewQueue,
+  fetchSamples,
+  type HistorySummary,
+} from './services/api';
+import { downloadUnicodePdfReport } from './utils/jspdfReport';
 
 type ActiveView = 'converter' | 'studio' | 'batch' | 'profiles' | 'review' | 'history' | 'docs' | 'not-found';
 type ThemeMode = 'system' | 'light' | 'dark';
@@ -48,7 +57,20 @@ export default function App() {
   const [history, setHistory] = useState<HistorySummary[]>([]);
   const [reviewItems, setReviewItems] = useState<ReviewItem[]>([]);
 
+  // Global keyboard shortcut manager state
+  const [shortcutsEnabled, setShortcutsEnabled] = useState(true);
+  const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
+  const [globalToast, setGlobalToast] = useState<string | null>(null);
+  const lastNonHistoryViewRef = useRef<ActiveView>('converter');
+  const toastTimerRef = useRef<number | null>(null);
+
   const t = UI_COPY[lang];
+
+  const showGlobalToast = useCallback((msg: string) => {
+    setGlobalToast(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setGlobalToast(null), 2800);
+  }, []);
 
   // Apply three-state theme cleanly
   useEffect(() => {
@@ -91,22 +113,169 @@ export default function App() {
     refreshReview();
   }, [refreshHistory, refreshReview]);
 
-  const navigate = (next: ActiveView) => {
-    setView(next);
-    setMobileMenuOpen(false);
-    const urlPath = next === 'converter' ? '/' : `/${next}`;
-    if (window.location.pathname !== urlPath && next !== 'not-found') {
-      window.history.pushState({}, '', urlPath);
-    }
-    if (next === 'history') refreshHistory();
-    if (next === 'review') refreshReview();
-  };
+  const navigate = useCallback(
+    (next: ActiveView) => {
+      if (next !== 'history' && next !== 'not-found') {
+        lastNonHistoryViewRef.current = next;
+      }
+      setView(next);
+      setMobileMenuOpen(false);
+      const urlPath = next === 'converter' ? '/' : `/${next}`;
+      if (window.location.pathname !== urlPath && next !== 'not-found') {
+        window.history.pushState({}, '', urlPath);
+      }
+      if (next === 'history') refreshHistory();
+      if (next === 'review') refreshReview();
+    },
+    [refreshHistory, refreshReview]
+  );
 
   useEffect(() => {
     const onPop = () => setView(resolveInitialView());
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
+
+  const handleGlobalNewDocument = useCallback(() => {
+    setSourceText('');
+    setFilename('pasted-input.txt');
+    setResult(null);
+    navigate('converter');
+    showGlobalToast('New blank document ready (Ctrl+N)');
+    window.setTimeout(() => {
+      const el = document.getElementById('source-text-input');
+      if (el instanceof HTMLTextAreaElement) el.focus();
+    }, 40);
+  }, [navigate, showGlobalToast]);
+
+  const handleGlobalSaveResults = useCallback(async () => {
+    if (!result) {
+      showGlobalToast('Convert a document first before saving (Ctrl+S)');
+      return;
+    }
+    try {
+      await downloadExportApi(result, 'txt');
+      showGlobalToast(`Saved Unicode output for ${result.metadata.filename} (Ctrl+S)`);
+    } catch (err) {
+      showGlobalToast(err instanceof Error ? err.message : 'Save failed');
+    }
+  }, [result, showGlobalToast]);
+
+  const handleGlobalExportPdf = useCallback(() => {
+    if (!result) {
+      showGlobalToast('Convert a document first to export PDF report (Ctrl+Shift+P)');
+      return;
+    }
+    try {
+      const out = downloadUnicodePdfReport(result);
+      showGlobalToast(`Exported PDF report ${out.filename} (${out.pageCount} page${out.pageCount === 1 ? '' : 's'})`);
+    } catch (err) {
+      showGlobalToast(err instanceof Error ? err.message : 'PDF export failed');
+    }
+  }, [result, showGlobalToast]);
+
+  const handleGlobalToggleHistory = useCallback(() => {
+    if (view === 'history') {
+      const target = lastNonHistoryViewRef.current || 'converter';
+      navigate(target);
+      showGlobalToast('Closed History panel (Ctrl+Shift+H)');
+    } else {
+      navigate('history');
+      showGlobalToast('Opened History panel (Ctrl+Shift+H)');
+    }
+  }, [view, navigate, showGlobalToast]);
+
+  const globalShortcutBindings: KeyboardShortcutBinding[] = [
+    {
+      id: 'global-save',
+      label: 'Save Converted Results',
+      keysDisplay: 'Ctrl + S',
+      description: 'Download the active converted Unicode text (.txt) immediately.',
+      allowInInput: true,
+      match: (e) => (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's',
+      action: () => {
+        void handleGlobalSaveResults();
+      },
+    },
+    {
+      id: 'global-new',
+      label: 'New Blank Document',
+      keysDisplay: 'Ctrl + N',
+      description: 'Switch to Converter, clear active text/results, and focus input.',
+      allowInInput: true,
+      match: (e) =>
+        ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'n') ||
+        (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'n'),
+      action: handleGlobalNewDocument,
+    },
+    {
+      id: 'global-history',
+      label: 'Toggle History Panel',
+      keysDisplay: 'Ctrl + Shift + H',
+      description: 'Open or close the local session conversion history panel.',
+      allowInInput: true,
+      match: (e) => (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'h',
+      action: handleGlobalToggleHistory,
+    },
+    {
+      id: 'global-pdf',
+      label: 'Export PDF Report',
+      keysDisplay: 'Ctrl + Shift + P',
+      description: 'Generate a formatted jsPDF report of the converted Unicode output.',
+      allowInInput: true,
+      match: (e) => (e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p',
+      action: handleGlobalExportPdf,
+    },
+    {
+      id: 'global-shortcuts-help',
+      label: 'Open Shortcut Manager',
+      keysDisplay: '?',
+      description: 'Show all global and workbench keyboard shortcuts.',
+      allowInInput: false,
+      match: (e) => e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey,
+      action: () => setShortcutsModalOpen((v) => !v),
+    },
+  ];
+
+  useKeyboardShortcuts(globalShortcutBindings, shortcutsEnabled);
+
+  const allShortcutItems: GlobalShortcutItem[] = [
+    ...globalShortcutBindings.map((b) => ({
+      id: b.id,
+      scope: 'Global' as const,
+      label: b.label,
+      keysDisplay: b.keysDisplay,
+      description: b.description,
+    })),
+    {
+      id: 'wb-convert',
+      scope: 'Workbench',
+      label: 'Convert Document',
+      keysDisplay: 'Ctrl + Enter',
+      description: 'Run the deterministic conversion pipeline on active input.',
+    },
+    {
+      id: 'wb-copy',
+      scope: 'Workbench',
+      label: 'Copy Clean Unicode',
+      keysDisplay: 'Ctrl + Shift + C',
+      description: 'Copy converted Unicode output directly to clipboard.',
+    },
+    {
+      id: 'wb-find-replace',
+      scope: 'Workbench',
+      label: 'Find & Replace Ligatures',
+      keysDisplay: 'Ctrl + H',
+      description: 'Open the Find & Replace utility for legacy mapping fixes.',
+    },
+    {
+      id: 'wb-clear',
+      scope: 'Workbench',
+      label: 'Clear Workbench',
+      keysDisplay: 'Ctrl + Backspace',
+      description: 'Clear pasted text, uploaded file, and active output.',
+    },
+  ];
 
   const pendingReviewCount = reviewItems.filter((i) => i.decision === 'pending').length;
 
@@ -305,6 +474,8 @@ export default function App() {
                 result={result}
                 sourceText={sourceText}
                 filename={filename}
+                shortcutsEnabled={shortcutsEnabled}
+                onOpenShortcutsModal={() => setShortcutsModalOpen(true)}
                 onSourceChange={(txt, name) => {
                   setSourceText(txt);
                   if (name) setFilename(name);
@@ -355,11 +526,46 @@ export default function App() {
           )}
         </main>
 
+        {/* Non-blocking Global Shortcut Feedback Toast */}
+        {globalToast && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="global-shortcut-toast"
+            className="fixed bottom-5 right-5 z-40 px-3.5 py-2.5 rounded-md bg-[#181B18] dark:bg-[#ECEEEB] text-[#ECEEEB] dark:text-[#181B18] text-xs font-medium shadow-lg border border-[#2D322E] dark:border-[#E0E3DC]"
+          >
+            {globalToast}
+          </div>
+        )}
+
+        {/* Global Keyboard Shortcuts Manager Modal */}
+        <GlobalShortcutsModal
+          open={shortcutsModalOpen}
+          enabled={shortcutsEnabled}
+          shortcuts={allShortcutItems}
+          onToggleEnabled={setShortcutsEnabled}
+          onClose={() => setShortcutsModalOpen(false)}
+        />
+
         {/* Quiet Privacy & Provenance Footer */}
         <footer className="border-t border-[#E0E3DC] dark:border-[#2D322E] bg-white dark:bg-[#191C1A] mt-auto">
           <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-2 text-xs text-[#525A54] dark:text-[#9CA59E]">
             <span>{t.privacyFooter}</span>
-            <span>&copy; {new Date().getFullYear()} Hexatom Document Intelligence</span>
+            <div className="flex items-center gap-4">
+              <button
+                type="button"
+                onClick={() => setShortcutsModalOpen(true)}
+                data-testid="global-shortcuts-trigger"
+                className="inline-flex items-center gap-1.5 text-xs text-[#525A54] dark:text-[#9CA59E] hover:text-[#181B18] dark:hover:text-[#ECEEEB] transition-colors"
+              >
+                <Keyboard className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Shortcuts</span>
+                <kbd className="px-1 py-0.5 text-[10px] font-mono rounded-xs bg-[#F1F2EE] dark:bg-[#222623] border border-[#E0E3DC] dark:border-[#2D322E]">
+                  ?
+                </kbd>
+              </button>
+              <span>&copy; {new Date().getFullYear()} Hexatom Document Intelligence</span>
+            </div>
           </div>
         </footer>
       </div>
