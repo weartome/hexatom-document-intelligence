@@ -294,7 +294,9 @@ export interface BatchLogEntry {
 export interface BatchFileResult {
   filename: string;
   format: SourceFormat;
+  detectedEncoding?: string;
   detectedFont: string;
+  convertedAtUtc?: string;
   totalRecords: number;
   processedRecords: number;
   convertedRecords: number;

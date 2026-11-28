@@ -480,6 +480,7 @@ export class LocalBatchManager {
           options.mdbPassword
         );
         fileEntry.format = extracted.format;
+        fileEntry.detectedEncoding = extracted.detectedEncoding;
         this.appendFileLog(
           fileEntry,
           'stdout',
@@ -494,6 +495,7 @@ export class LocalBatchManager {
           fileEntry.durationMs = Number((performance.now() - fStart).toFixed(2));
           fileEntry.status = 'unsupported';
           fileEntry.error = extracted.unsupportedReason;
+          fileEntry.convertedAtUtc = new Date().toISOString();
           this.appendFileLog(
             fileEntry,
             'stderr',
@@ -620,6 +622,8 @@ export class LocalBatchManager {
         })
       );
 
+      fileEntry.convertedAtUtc = new Date().toISOString();
+
       const isFailed = fileEntry.status === 'failed';
       this.appendFileLog(
         fileEntry,
@@ -632,7 +636,7 @@ export class LocalBatchManager {
       job.processedFiles += 1;
       this.updateThroughput(job, jobStart);
       job.progressPercent = Math.round((job.processedFiles / Math.max(1, job.totalFiles)) * 100);
-      job.updatedAtUtc = new Date().toISOString();
+      job.updatedAtUtc = fileEntry.convertedAtUtc;
     }
 
     if (!this.cancelledIds.has(job.id)) {

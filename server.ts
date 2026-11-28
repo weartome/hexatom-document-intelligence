@@ -8,6 +8,8 @@ import { createServer as createViteServer } from 'vite';
 import { z } from 'zod';
 import {
   batchManager,
+  buildBatchMetadataCsv,
+  buildBatchPreprocessPreview,
   compileStudioDocumentToHtml,
   convertBuffer,
   convertText,
@@ -196,6 +198,12 @@ export function buildOpenApiSpec() {
       '/api/jobs/{id}/cancel': { post: { summary: 'Cancel an active batch job' } },
       '/api/jobs/{id}/results': { get: { summary: 'Download batch results (json, csv, jsonl, xlsx)' } },
       '/api/jobs/{id}/report': { get: { summary: 'Download structured batch audit manifest JSON' } },
+      '/api/jobs/{id}/metadata-csv': {
+        get: { summary: 'Download CSV metadata (original filename, detected encoding, final conversion timestamp)' },
+      },
+      '/api/jobs/preview': {
+        post: { summary: 'Generate a side-by-side 50-line raw legacy vs predicted Unicode pre-processing preview' },
+      },
       '/api/jobs/{id}/summary-pdf': {
         get: { summary: 'Download Conversion Summary Report PDF (files, detected encodings, anomalies, error logs)' },
         post: { summary: 'Generate custom Conversion Summary Report PDF with configurable sections and paper size' },
@@ -1157,6 +1165,83 @@ export function createApp() {
     res.setHeader('Content-Type', exported.mimeType);
     res.setHeader('Content-Disposition', `attachment; filename="${sanitizeFilename(exported.filename)}"`);
     res.send(exported.content);
+  });
+
+  app.get('/api/jobs/:id/metadata-csv', (req, res) => {
+    const job = batchManager.getJob(req.params.id);
+    if (!job) {
+      return res.status(404).json({
+        error: { code: 'JOB_NOT_FOUND', message: 'Batch job not found.', requestId: res.locals.requestId },
+      });
+    }
+    const exported = buildBatchMetadataCsv(job);
+    res.setHeader('Content-Type', exported.mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${sanitizeFilename(exported.filename)}"`);
+    res.setHeader('X-Hexatom-Metadata-Rows', String(exported.rows.length));
+    res.send(exported.content);
+  });
+
+  app.post('/api/jobs/preview', upload.single('file'), async (req, res) => {
+    const parsedFont = legacyFontSchema.safeParse(req.body?.legacyFont);
+    const legacyFont = parsedFont.success && parsedFont.data ? parsedFont.data : 'auto';
+    const parsedEnc = encodingSchema.safeParse(req.body?.sourceEncoding);
+    const sourceEncoding = parsedEnc.success && parsedEnc.data ? parsedEnc.data : 'auto';
+    const mode = req.body?.mode === 'readability' ? 'readability' : 'strict';
+    const rawMaxLines = Number(req.body?.maxLines ?? 50);
+    const maxLines = Number.isFinite(rawMaxLines) ? Math.max(1, Math.min(Math.floor(rawMaxLines), 100)) : 50;
+    const sheetOrTable = typeof req.body?.sheetOrTable === 'string' && req.body.sheetOrTable.trim()
+      ? req.body.sheetOrTable.trim()
+      : undefined;
+    const mdbPassword = typeof req.body?.mdbPassword === 'string' && req.body.mdbPassword.trim()
+      ? req.body.mdbPassword.trim()
+      : undefined;
+
+    let buffer: Uint8Array | null = null;
+    let filename = '';
+
+    if (req.file) {
+      buffer = new Uint8Array(req.file.buffer);
+      filename = sanitizeFilename(req.file.originalname || 'queued_document.txt');
+    } else if (req.body?.sampleId === 'mixed-csv') {
+      buffer = new Uint8Array(Buffer.from(MIXED_ENCODING_CSV, 'utf-8'));
+      filename = 'mixed_encoding_clinic_sample.csv';
+    } else if (typeof req.body?.sampleId === 'string') {
+      const found = WORKBENCH_SAMPLES.find((s) => s.id === req.body.sampleId);
+      if (found) {
+        buffer = new Uint8Array(Buffer.from(found.content, 'utf-8'));
+        filename = found.filename;
+      }
+    }
+
+    if (!buffer) {
+      return res.status(400).json({
+        error: {
+          code: 'NO_PREVIEW_FILE',
+          message: 'Upload a file or provide a valid sampleId to generate a pre-processing preview.',
+          requestId: res.locals.requestId,
+        },
+      });
+    }
+
+    try {
+      const preview = await buildBatchPreprocessPreview(buffer, filename, {
+        legacyFont,
+        sourceEncoding,
+        mode,
+        maxLines,
+        sheetOrTable,
+        mdbPassword,
+      });
+      res.json(preview);
+    } catch (err) {
+      res.status(500).json({
+        error: {
+          code: 'BATCH_PREVIEW_ERROR',
+          message: err instanceof Error ? err.message : 'Failed to build pre-processing preview.',
+          requestId: res.locals.requestId,
+        },
+      });
+    }
   });
 
   const summaryPdfSchema = z.object({

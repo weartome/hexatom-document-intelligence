@@ -7,7 +7,9 @@ import {
   Clock,
   Database,
   Download,
+  Eye,
   FileBarChart2,
+  FileDown,
   FileSpreadsheet,
   FileText,
   FolderTree,
@@ -33,6 +35,7 @@ import { UI_COPY, type UiLang } from '../i18n';
 import {
   cancelBatchJobApi,
   downloadBatchFileApi,
+  downloadBatchMetadataCsvApi,
   downloadBatchSummaryPdfApi,
   fetchBatchJobById,
   fetchBatchJobs,
@@ -62,6 +65,7 @@ import {
 import { BatchExecutionLogsPane } from './BatchExecutionLogsPane';
 import { BatchIntegrityPanel } from './BatchIntegrityPanel';
 import { BatchMergePdfPanel } from './BatchMergePdfPanel';
+import { BatchPreprocessPreviewModal } from './BatchPreprocessPreviewModal';
 import { BatchSummaryReportCard } from './BatchSummaryReportCard';
 import { BatchStatusDashboard } from './BatchStatusDashboard';
 import { PipelineIntegrationGuide } from './PipelineIntegrationGuide';
@@ -154,6 +158,8 @@ export const BatchWorkspace: React.FC<Props> = ({ lang }) => {
   const [errorCategoryFilter, setErrorCategoryFilter] = useState<ErrorCategoryId | null>(null);
   const [filterText, setFilterText] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'decoded' | 'review_required' | 'malformed'>('all');
+  const [previewModalOpen, setPreviewModalOpen] = useState(false);
+  const [previewTargetFileId, setPreviewTargetFileId] = useState<string | null>(null);
 
   const files = useMemo(() => queuedFiles.map((q) => q.file), [queuedFiles]);
   const totalQueuedRows = useMemo(
@@ -631,6 +637,23 @@ export const BatchWorkspace: React.FC<Props> = ({ lang }) => {
     }
   };
 
+  const handleExportMetadataCsv = async () => {
+    if (!activeJob) return;
+    setErrorMsg(null);
+    setDownloadingKey('metadata-csv');
+    try {
+      const res = await downloadBatchMetadataCsvApi(activeJob.id);
+      setDownloadToast(
+        `Exported metadata CSV (${res.filename} · ${res.rowCount} batch item${res.rowCount === 1 ? '' : 's'})`
+      );
+      setTimeout(() => setDownloadToast(null), 3500);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Export Metadata CSV failed.');
+    } finally {
+      setDownloadingKey(null);
+    }
+  };
+
   const handleDownloadFileReport = (fileResult: BatchJob['files'][number]) => {
     if (!activeJob) return;
     const payload = {
@@ -921,6 +944,18 @@ export const BatchWorkspace: React.FC<Props> = ({ lang }) => {
                         <div className="flex items-center gap-2 shrink-0">
                           <button
                             type="button"
+                            data-testid={`preview-queued-file-${idx}`}
+                            onClick={() => {
+                              setPreviewTargetFileId(q.id);
+                              setPreviewModalOpen(true);
+                            }}
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-[#1B5E3F] dark:text-[#48B07E] hover:underline whitespace-nowrap"
+                          >
+                            <Eye className="w-3 h-3" aria-hidden="true" />
+                            <span>Preview</span>
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => {
                               if (q.tabular && q.tabular.sheetsOrTables.length > 0) {
                                 applyParsedTabular(q);
@@ -1032,7 +1067,7 @@ export const BatchWorkspace: React.FC<Props> = ({ lang }) => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 pt-1">
+          <div className="flex flex-wrap items-center gap-2 pt-1">
             <button
               type="button"
               disabled={loading || files.length === 0}
@@ -1040,6 +1075,18 @@ export const BatchWorkspace: React.FC<Props> = ({ lang }) => {
               className="h-11 px-5 text-sm font-medium rounded-md bg-[#1B5E3F] hover:bg-[#144830] dark:bg-[#3A9668] dark:hover:bg-[#4BAE7C] text-white disabled:opacity-50 transition-colors"
             >
               {loading ? 'Starting...' : t.runBatchAction}
+            </button>
+            <button
+              type="button"
+              data-testid="batch-open-preview-modal"
+              onClick={() => {
+                setPreviewTargetFileId(queuedFiles[0]?.id ?? null);
+                setPreviewModalOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 h-11 px-4 text-xs font-medium rounded-md border border-[#E0E3DC] dark:border-[#2D322E] bg-[#F8F8F6] dark:bg-[#121413] text-[#181B18] dark:text-[#ECEEEB] hover:border-[#1B5E3F] dark:hover:border-[#3A9668] transition-colors whitespace-nowrap"
+            >
+              <Eye className="w-3.5 h-3.5 text-[#1B5E3F] dark:text-[#48B07E]" aria-hidden="true" />
+              <span>Pre-Processing Preview (50 Lines)</span>
             </button>
             {activeJob && (activeJob.status === 'running' || activeJob.status === 'queued') && (
               <button
@@ -1445,6 +1492,17 @@ export const BatchWorkspace: React.FC<Props> = ({ lang }) => {
                     : `Export ${downloadFormat.toUpperCase()} Results`}
                 </button>
               </div>
+              <button
+                type="button"
+                data-testid="export-batch-metadata-csv"
+                disabled={downloadingKey !== null}
+                onClick={handleExportMetadataCsv}
+                title="Download CSV containing original file name, detected encoding, and final conversion timestamp for all items in the batch"
+                className="inline-flex items-center gap-1.5 h-9 px-3 text-xs font-medium rounded-sm border border-[#1B5E3F] dark:border-[#3A9668] bg-white dark:bg-[#121413] text-[#1B5E3F] dark:text-[#48B07E] hover:bg-[#EEF5F1] dark:hover:bg-[#192820] disabled:opacity-60 transition-colors whitespace-nowrap"
+              >
+                <FileDown className="w-3.5 h-3.5" aria-hidden="true" />
+                {downloadingKey === 'metadata-csv' ? 'Exporting Metadata...' : 'Export Metadata'}
+              </button>
               <button
                 type="button"
                 data-testid="download-batch-report"
@@ -1863,6 +1921,25 @@ export const BatchWorkspace: React.FC<Props> = ({ lang }) => {
         legacyFont={legacyFont}
         mode={mode}
         columnMappings={schemaMappings}
+      />
+
+      {/* Pre-Processing 50-Line Side-by-Side Preview Modal */}
+      <BatchPreprocessPreviewModal
+        open={previewModalOpen}
+        queuedFiles={queuedFiles}
+        initialFileId={previewTargetFileId}
+        defaultLegacyFont={legacyFont}
+        defaultSourceEncoding={sourceEncoding}
+        defaultMode={mode}
+        sheetOrTable={selectedSheet || undefined}
+        mdbPassword={mdbPassword || undefined}
+        onApplySettings={(nextFont, nextEnc) => {
+          setLegacyFont(nextFont);
+          setSourceEncoding(nextEnc);
+          setDownloadToast(`Applied preview settings (profile=${nextFont}, encoding=${nextEnc})`);
+          setTimeout(() => setDownloadToast(null), 3000);
+        }}
+        onClose={() => setPreviewModalOpen(false)}
       />
     </div>
   );

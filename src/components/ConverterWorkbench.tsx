@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Binary,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -12,6 +13,7 @@ import {
   Info,
   Keyboard,
   Languages,
+  Replace,
   ScanText,
   Search,
   SlidersHorizontal,
@@ -38,6 +40,8 @@ import { convertFileApi, convertTextApi, downloadExportApi } from '../services/a
 import { EncodingAutoDetectBanner } from './EncodingAutoDetectBanner';
 import { SideBySideDiffViewer } from './SideBySideDiffViewer';
 import { WorkbenchDetectLanguagePanel } from './WorkbenchDetectLanguagePanel';
+import { WorkbenchEncodingDebuggerPanel } from './WorkbenchEncodingDebuggerPanel';
+import { WorkbenchFindReplacePanel } from './WorkbenchFindReplacePanel';
 import { WorkbenchOcrPanel } from './WorkbenchOcrPanel';
 import { WorkbenchPdfExportPanel } from './WorkbenchPdfExportPanel';
 import { WorkbenchScrubPanel } from './WorkbenchScrubPanel';
@@ -95,6 +99,8 @@ export const ConverterWorkbench: React.FC<Props> = ({
   const [inputTab, setInputTab] = useState<InputTab>('paste');
   const [outputTab, setOutputTab] = useState<OutputTab>('clean');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [rawFileBytes, setRawFileBytes] = useState<Uint8Array | null>(null);
+  const [rawFileLabel, setRawFileLabel] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
 
   // Conversion settings
@@ -115,11 +121,13 @@ export const ConverterWorkbench: React.FC<Props> = ({
   const [selectedRun, setSelectedRun] = useState<TextRun | null>(null);
   const [inspectedCharIdx, setInspectedCharIdx] = useState<number>(0);
 
-  // Keyboard Shortcut Manager, Detect Language, OCR, Scrubber, PDF Watermark & Export Menu state
+  // Utility panels: Shortcuts, Detect Language, OCR, Find & Replace, Encoding Debugger, Scrubber, PDF
   const [shortcutsEnabled, setShortcutsEnabled] = useState(true);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [detectLangPanelOpen, setDetectLangPanelOpen] = useState(false);
   const [ocrPanelOpen, setOcrPanelOpen] = useState(false);
+  const [findReplacePanelOpen, setFindReplacePanelOpen] = useState(false);
+  const [encodingDebuggerOpen, setEncodingDebuggerOpen] = useState(false);
   const [scrubPanelOpen, setScrubPanelOpen] = useState(false);
   const [pdfPanelOpen, setPdfPanelOpen] = useState(false);
   const [autoCleanBeforeConvert, setAutoCleanBeforeConvert] = useState(false);
@@ -234,6 +242,8 @@ export const ConverterWorkbench: React.FC<Props> = ({
   const handleLoadSample = async (sample: WorkbenchSample) => {
     onSourceChange(sample.content, sample.filename);
     setSelectedFile(null);
+    setRawFileBytes(null);
+    setRawFileLabel(null);
     setInputTab('paste');
     await handleConvert(sample.content, sample.filename, sample.format);
   };
@@ -241,8 +251,17 @@ export const ConverterWorkbench: React.FC<Props> = ({
   const handleFileChosen = (file: File | null) => {
     if (!file) return;
     setSelectedFile(file);
+    setRawFileLabel(file.name);
     setErrorMsg(null);
     setInputTab('upload');
+    void file
+      .arrayBuffer()
+      .then((buf) => {
+        setRawFileBytes(new Uint8Array(buf));
+      })
+      .catch(() => {
+        setRawFileBytes(null);
+      });
   };
 
   const handleCopy = async (text: string) => {
@@ -258,6 +277,8 @@ export const ConverterWorkbench: React.FC<Props> = ({
   const handleClear = () => {
     onSourceChange('', 'pasted-input.txt');
     setSelectedFile(null);
+    setRawFileBytes(null);
+    setRawFileLabel(null);
     onResultChange(null);
     setSelectedRun(null);
     setErrorMsg(null);
@@ -325,6 +346,23 @@ export const ConverterWorkbench: React.FC<Props> = ({
       },
     },
     {
+      id: 'find-replace',
+      label: 'Find & Replace Ligatures',
+      keysDisplay: 'Ctrl + H',
+      description: 'Open Find & Replace to fix broken ligatures and legacy mapping errors.',
+      allowInInput: true,
+      match: (e) => (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'h',
+      action: () => {
+        setFindReplacePanelOpen((v) => !v);
+        setEncodingDebuggerOpen(false);
+        setDetectLangPanelOpen(false);
+        setOcrPanelOpen(false);
+        setScrubPanelOpen(false);
+        setPdfPanelOpen(false);
+        setShortcutsOpen(false);
+      },
+    },
+    {
       id: 'help',
       label: 'Toggle Shortcuts Manager',
       keysDisplay: '?',
@@ -337,14 +375,25 @@ export const ConverterWorkbench: React.FC<Props> = ({
       id: 'escape',
       label: 'Close Open Panels',
       keysDisplay: 'Esc',
-      description: 'Dismiss open shortcut, scrubber, PDF, or export menus.',
+      description: 'Dismiss open shortcut, find/replace, debugger, scrubber, PDF, or export menus.',
       allowInInput: true,
-      match: (e) => e.key === 'Escape' && (shortcutsOpen || exportMenuOpen || detectLangPanelOpen || ocrPanelOpen || scrubPanelOpen || pdfPanelOpen),
+      match: (e) =>
+        e.key === 'Escape' &&
+        (shortcutsOpen ||
+          exportMenuOpen ||
+          detectLangPanelOpen ||
+          ocrPanelOpen ||
+          findReplacePanelOpen ||
+          encodingDebuggerOpen ||
+          scrubPanelOpen ||
+          pdfPanelOpen),
       action: () => {
         setShortcutsOpen(false);
         setExportMenuOpen(false);
         setDetectLangPanelOpen(false);
         setOcrPanelOpen(false);
+        setFindReplacePanelOpen(false);
+        setEncodingDebuggerOpen(false);
         setScrubPanelOpen(false);
         setPdfPanelOpen(false);
       },
@@ -411,6 +460,8 @@ export const ConverterWorkbench: React.FC<Props> = ({
             onClick={() => {
               setDetectLangPanelOpen((v) => !v);
               setOcrPanelOpen(false);
+              setFindReplacePanelOpen(false);
+              setEncodingDebuggerOpen(false);
               setScrubPanelOpen(false);
               setPdfPanelOpen(false);
               setShortcutsOpen(false);
@@ -429,8 +480,54 @@ export const ConverterWorkbench: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => {
+              setFindReplacePanelOpen((v) => !v);
+              setDetectLangPanelOpen(false);
+              setOcrPanelOpen(false);
+              setEncodingDebuggerOpen(false);
+              setScrubPanelOpen(false);
+              setPdfPanelOpen(false);
+              setShortcutsOpen(false);
+            }}
+            aria-expanded={findReplacePanelOpen}
+            data-testid="workbench-find-replace-toggle"
+            className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium rounded-sm border transition-colors whitespace-nowrap ${
+              findReplacePanelOpen
+                ? 'border-[#1B5E3F] dark:border-[#3A9668] bg-[#1B5E3F] dark:bg-[#3A9668] text-white'
+                : 'border-[#E0E3DC] dark:border-[#2D322E] bg-[#F8F8F6] dark:bg-[#121413] text-[#525A54] dark:text-[#9CA59E] hover:border-[#1B5E3F] hover:text-[#181B18] dark:hover:text-[#ECEEEB]'
+            }`}
+          >
+            <Replace className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Find &amp; Replace</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setEncodingDebuggerOpen((v) => !v);
+              setDetectLangPanelOpen(false);
+              setOcrPanelOpen(false);
+              setFindReplacePanelOpen(false);
+              setScrubPanelOpen(false);
+              setPdfPanelOpen(false);
+              setShortcutsOpen(false);
+            }}
+            aria-expanded={encodingDebuggerOpen}
+            data-testid="workbench-encoding-debugger-toggle"
+            className={`inline-flex items-center gap-1.5 h-8 px-2.5 text-xs font-medium rounded-sm border transition-colors whitespace-nowrap ${
+              encodingDebuggerOpen
+                ? 'border-[#1B5E3F] dark:border-[#3A9668] bg-[#1B5E3F] dark:bg-[#3A9668] text-white'
+                : 'border-[#E0E3DC] dark:border-[#2D322E] bg-[#F8F8F6] dark:bg-[#121413] text-[#525A54] dark:text-[#9CA59E] hover:border-[#1B5E3F] hover:text-[#181B18] dark:hover:text-[#ECEEEB]'
+            }`}
+          >
+            <Binary className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Encoding Debugger</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               setOcrPanelOpen((v) => !v);
               setDetectLangPanelOpen(false);
+              setFindReplacePanelOpen(false);
+              setEncodingDebuggerOpen(false);
               setScrubPanelOpen(false);
               setPdfPanelOpen(false);
               setShortcutsOpen(false);
@@ -452,6 +549,8 @@ export const ConverterWorkbench: React.FC<Props> = ({
               setScrubPanelOpen((v) => !v);
               setDetectLangPanelOpen(false);
               setOcrPanelOpen(false);
+              setFindReplacePanelOpen(false);
+              setEncodingDebuggerOpen(false);
               setPdfPanelOpen(false);
               setShortcutsOpen(false);
             }}
@@ -483,6 +582,8 @@ export const ConverterWorkbench: React.FC<Props> = ({
               setPdfPanelOpen((v) => !v);
               setDetectLangPanelOpen(false);
               setOcrPanelOpen(false);
+              setFindReplacePanelOpen(false);
+              setEncodingDebuggerOpen(false);
               setScrubPanelOpen(false);
               setShortcutsOpen(false);
             }}
@@ -503,6 +604,8 @@ export const ConverterWorkbench: React.FC<Props> = ({
               setShortcutsOpen((v) => !v);
               setDetectLangPanelOpen(false);
               setOcrPanelOpen(false);
+              setFindReplacePanelOpen(false);
+              setEncodingDebuggerOpen(false);
               setScrubPanelOpen(false);
               setPdfPanelOpen(false);
             }}
@@ -518,6 +621,56 @@ export const ConverterWorkbench: React.FC<Props> = ({
           </button>
         </div>
       </div>
+
+      {/* Find & Replace Panel (Legacy Mapping Errors & Missing Ligatures) */}
+      {findReplacePanelOpen && (
+        <WorkbenchFindReplacePanel
+          sourceText={sourceText}
+          convertedText={result?.convertedText ?? null}
+          onUpdateSourceText={(updated, summary) => {
+            setSelectedFile(null);
+            setRawFileBytes(null);
+            setRawFileLabel(null);
+            onSourceChange(updated, filename);
+            showToast(summary);
+          }}
+          onUpdateConvertedText={(updated, summary) => {
+            if (result) {
+              onResultChange({ ...result, convertedText: updated });
+              showToast(summary);
+            }
+          }}
+          onLoadBrokenLigatureSample={(sampleText, sampleName) => {
+            setSelectedFile(null);
+            setRawFileBytes(null);
+            setRawFileLabel(null);
+            setInputTab('paste');
+            onSourceChange(sampleText, sampleName);
+            showToast(`Loaded ${sampleName}`);
+          }}
+          onClose={() => setFindReplacePanelOpen(false)}
+        />
+      )}
+
+      {/* Encoding Debugger Panel (Raw Byte-Stream Hex View + Decoded Text) */}
+      {encodingDebuggerOpen && (
+        <WorkbenchEncodingDebuggerPanel
+          rawFileBytes={rawFileBytes}
+          rawFileName={rawFileLabel ?? selectedFile?.name ?? filename}
+          sourceText={sourceText}
+          sourceEncoding={sourceEncoding}
+          onLoadProbeBytes={(bytes, label) => {
+            setRawFileBytes(bytes);
+            setRawFileLabel(label);
+            showToast(`Loaded ${bytes.length}-byte diagnostic probe (${label})`);
+          }}
+          onSelectEncoding={(enc) => {
+            setSourceEncoding(enc);
+            showToast(`Workbench source encoding set to ${enc}`);
+          }}
+          onClose={() => setEncodingDebuggerOpen(false)}
+        />
+      )}
 
       {/* Heuristic Language & Encoding Detection Utility Panel */}
       {detectLangPanelOpen && (
@@ -733,6 +886,8 @@ export const ConverterWorkbench: React.FC<Props> = ({
                 value={sourceText}
                 onChange={(e) => {
                   setSelectedFile(null);
+                  setRawFileBytes(null);
+                  setRawFileLabel(null);
                   onSourceChange(e.target.value, 'pasted-input.txt');
                 }}
                 placeholder="Paste raw RTF ({\rtf1...), DevLys / Kruti Dev text, Myanmar Zawgyi, or CSV rows here..."

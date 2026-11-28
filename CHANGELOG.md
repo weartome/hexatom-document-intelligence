@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — 2026-11-27
+- **BatchWorkspace Export Metadata CSV**: Added `GET /api/jobs/:id/metadata-csv`, `buildBatchMetadataCsv`, per-file `detectedEncoding` and `convertedAtUtc` tracking in `BatchRunner`, and the `Export Metadata` CSV download control in `BatchWorkspace`.
+- **BatchWorkspace 50-Line Pre-Processing Preview Modal**: Added `POST /api/jobs/preview`, `buildBatchPreprocessPreview`, and `BatchPreprocessPreviewModal` so users can inspect the first 50 lines of queued documents side-by-side (raw legacy vs predicted Unicode), switch profile/encoding overrides live, and apply them directly to the batch.
+
 ## 1.0.0 — 2026-11-26 (Public Open-Source Release)
 - **Public Open-Source Release & Privacy Sanitization**: Standardized brand naming to **Hexatom Document Intelligence** (`hexatom-document-intelligence@1.0.0`, MIT License), removed all local machine paths and private archive references in favor of synthetic de-identified fixtures (`sample_archive_records.mdb`), hardened `.gitignore`, and published `LICENSE`, `SECURITY.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `.github/workflows/ci.yml`, issue/PR templates, and `docs/PRE_PUSH_REPORT.md` (**PUBLIC RELEASE PASS**).
 - **Live Dev & Build Polish**: Eliminated deprecated `__dirname` usage in `vite.config.ts`, resolved Vite WebSocket console errors in no-HMR dev middleware via a clean `/@vite/client` shim in `server.ts`, and added full OpenGraph, Twitter Card, and Schema.org `WebApplication` JSON-LD metadata in `index.html`.

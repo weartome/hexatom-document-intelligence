@@ -129,4 +129,41 @@ export {
   type LanguageDetectionReport,
   type LanguageHeuristicAlternative,
 } from './detection/language-heuristics';
+export {
+  LEGACY_REPLACEMENT_PRESETS,
+  buildSearchRegex,
+  findMatchesInText,
+  replaceSingleMatch,
+  replaceAllMatches,
+  scanLegacyPresetHits,
+  type FindReplaceOptions,
+  type FindMatchItem,
+  type FindMatchesResult,
+  type ReplaceResult,
+  type LegacyReplacementPreset,
+} from './tools/find-replace';
+export {
+  inspectRawBytesForDebugger,
+  decodeBytesWithCodec,
+  decodeSingleWin1252Byte,
+  encodeTextToDebugBytes,
+  buildCorruptedSampleBytes,
+  type DebugCodec,
+  type ByteAnomalyKind,
+  type DebugByteCell,
+  type DebugHexRow,
+  type DebugByteAnomalyEntry,
+  type EncodingDebugReport,
+} from './tools/encoding-debugger';
+export {
+  buildBatchMetadataCsv,
+  buildBatchPreprocessPreview,
+  type BatchMetadataCsvExport,
+  type BatchMetadataCsvRow,
+  type BatchPreprocessPreviewOptions,
+  type BatchPreprocessPreviewResult,
+  type BatchPreviewLine,
+} from './tools/batch-metadata-preview';
+
+
 

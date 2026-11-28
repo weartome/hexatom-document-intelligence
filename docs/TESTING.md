@@ -2,14 +2,14 @@
 
 This report records actual test runs executed inside the workspace for **`hexatom-document-intelligence` v1.0.0**. No check is marked PASS unless executed and observed.
 
-## 1. Automated Test Suite (46 / 46 Passing)
+## 1. Automated Test Suite (79 / 79 Passing)
 
-### TypeScript Unit & API Integration Suite (42 / 42 PASS)
+### TypeScript Unit & API Integration Suite (75 / 75 PASS)
 Command executed:
 ```bash
 npm test
 ```
-Result: **PASS — 42/42 passed, 0 failed, 0 skipped**
+Result: **PASS — 75/75 passed, 0 failed, 0 skipped**
 
 | Suite | Coverage Highlights | Status |
 | :--- | :--- | :--- |
@@ -19,6 +19,7 @@ Result: **PASS — 42/42 passed, 0 failed, 0 skipped**
 | `tests/formats-batch-and-api.test.ts` | UTF-8 BOM / UTF-16 LE / Win-1252 detection; mixed-encoding CSV cell-level handling; XLSX multi-sheet ingestion & 7 export formats; read-only SQLite table/column extraction; Zip-Slip path traversal rejection; honest unsupported status for PDF; bounded performance benchmark (2,000 CSV records); live Express REST API (`/api/health`, `/api/mappings`, `/api/convert/text`, `/api/agent/manifest`, `/api/agent/skill`, `/api/jobs`, structured CSV/JSON/ZIP exports, 400 validation errors). | PASS |
 | `tests/batch-analytics.test.ts` | Batch integrity analytics, success/warning/failure distribution, error clustering, structured CSV/JSON report export with custom metadata fields. | PASS |
 | `tests/batch-container-and-dashboard.test.ts` | Container drop-zone parsing (`.mdb`/`.xlsx`), schema column mapping, batch container runner, and real-time throughput dashboard telemetry. | PASS |
+| `tests/batch-metadata-and-preview.test.ts` | UTF-8 BOM RFC-4180 batch metadata CSV export with formula-injection neutralization, 50-line pre-processing preview cap on 75-line documents (`truncated: true`), RTF run preview, and Express integration (`GET /api/jobs/:id/metadata-csv`, `POST /api/jobs/preview`, 404/400 validation). | PASS |
 
 ### Python Read-Only Database Parser Suite (4 / 4 PASS)
 Command executed:

@@ -67,6 +67,15 @@ Error Envelope (all 4xx/5xx):
 ### `GET /api/jobs/:id/results?format=csv|xlsx|jsonl|json` & `GET /api/jobs/:id/report`
 - Download batch results or structured batch audit manifest JSON.
 
+### `GET /api/jobs/:id/metadata-csv`
+- **Response `200`**: UTF-8 BOM-prefixed RFC-4180 CSV attachment (`text/csv; charset=utf-8`, `X-Hexatom-Metadata-Rows` header) containing `original_file_name`, `detected_encoding`, `final_conversion_timestamp`, `detected_font_profile`, `container_format`, `status`, record counts, and `duration_ms` for every item in the batch.
+- **Errors**: `404 JOB_NOT_FOUND`.
+
+### `POST /api/jobs/preview`
+- **Body**: `multipart/form-data` with field `file` (or `sampleId`), optional `legacyFont`, `sourceEncoding`, `mode`, `maxLines` (default `50`, capped `1..100`), `sheetOrTable`, and `mdbPassword`.
+- **Response `200`**: `BatchPreprocessPreviewResult` with line-by-line `rawLegacy` vs `predictedUnicode` comparison (first 50 lines), `truncated` flag, `detectedEncoding`, `detectedFontProfile`, and change counts.
+- **Errors**: `400 INVALID_INPUT` when neither `file` nor `sampleId` is supplied.
+
 ### `GET /api/review-queue`, `POST /api/review-queue/:id/decision`, `GET /api/review-queue/export`
 - Inspect flagged symbol/ambiguous runs, record human decisions (`approved` / `unresolved` + `approvedUnicode` + `reviewerNote`), and export review decisions JSON.
 

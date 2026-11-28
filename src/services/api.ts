@@ -28,6 +28,7 @@ import type {
   LegacyScrubResult,
 } from '../../converter/tools/legacy-scrubber';
 import type { AutoDetectionReport } from '../../converter/detection/encoding-autodetect';
+import type { BatchPreprocessPreviewResult } from '../../converter/tools/batch-metadata-preview';
 import type { OcrExtractionResult, OcrLanguageOption } from '../../converter/tools/image-ocr';
 import type { WorkbenchSample } from '../../fixtures/samples';
 
@@ -497,6 +498,45 @@ export async function downloadBatchSummaryPdfApi(
   const errorLogsCount = Number(resp.headers.get('X-Hexatom-Error-Logs-Count') || '0');
   triggerBlobDownload(blob, filename);
   return { filename, pageCount, filesCount, encodingsCount, anomaliesCount, errorLogsCount };
+}
+
+export async function downloadBatchMetadataCsvApi(
+  jobId: string
+): Promise<{ filename: string; rowCount: number }> {
+  const resp = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/metadata-csv`);
+  if (!resp.ok) {
+    const body = await resp.json().catch(() => null);
+    throw new Error(body?.error?.message || `Metadata CSV export failed (${resp.status})`);
+  }
+  const blob = await resp.blob();
+  const disp = resp.headers.get('Content-Disposition') || '';
+  const match = disp.match(/filename="([^"]+)"/);
+  const filename = match ? match[1] : `hexatom_batch_metadata_${jobId}.csv`;
+  const rowCount = Number(resp.headers.get('X-Hexatom-Metadata-Rows') || '0');
+  triggerBlobDownload(blob, filename);
+  return { filename, rowCount };
+}
+
+export async function previewBatchDocumentApi(params: {
+  file?: File;
+  sampleId?: string;
+  legacyFont: LegacyFontProfileId;
+  sourceEncoding: SourceEncodingOption;
+  mode: ConversionMode;
+  maxLines?: number;
+  sheetOrTable?: string;
+  mdbPassword?: string;
+}): Promise<BatchPreprocessPreviewResult> {
+  const form = new FormData();
+  if (params.file) form.append('file', params.file);
+  if (params.sampleId) form.append('sampleId', params.sampleId);
+  form.append('legacyFont', params.legacyFont);
+  form.append('sourceEncoding', params.sourceEncoding);
+  form.append('mode', params.mode);
+  if (params.maxLines) form.append('maxLines', String(params.maxLines));
+  if (params.sheetOrTable) form.append('sheetOrTable', params.sheetOrTable);
+  if (params.mdbPassword) form.append('mdbPassword', params.mdbPassword);
+  return handleJson(await fetch('/api/jobs/preview', { method: 'POST', body: form }));
 }
 
 export interface DetectEncodingResponse {
